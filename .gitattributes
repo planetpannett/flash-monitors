@@ -1,2 +1,4 @@
 # Windows batch files need CRLF line endings
 *.bat text eol=crlf
+# Helper build scripts: leave them out of GitHub's language bar
+*.bat linguist-detectable=false
