@@ -1,6 +1,6 @@
 ## Flash Monitors 1.0.0 – first release
 
-Flash Monitors is the Rust rewrite of GameMonitor 1.4, with a new name, look and features. It reads
+Flash Monitors is the Rust rewrite of GameMonitor, with a new name, look and features. It reads
 GameMonitor's settings.json and icon cache, so your games and choices carry straight over.
 
 ### Games and monitors

@@ -69,9 +69,8 @@ choices, no window. `uninstall.exe --uninstall --silent` removes it and keeps se
 ## Installer (.msi)
 
 Run `build-msi.bat` to build `dist\FlashMonitors-1.0.0.msi`. It needs Rust and the .NET SDK
-(https://dotnet.microsoft.com/download); a private copy of the WiX Toolset 5 is installed into
-`.wix-tools` the first time (a global WiX 7 isn't used, as v7 needs its maintenance-fee EULA
-accepted). The installer is a small wizard (Welcome → Install folder → Install → Finish, with
+(https://dotnet.microsoft.com/download); a private copy of the WiX Toolset is installed into
+`.wix-tools` the first time. The installer is a small wizard (Welcome → Install folder → Install → Finish, with
 "Launch Flash Monitors" ticked) and installs for your Windows user only, so there's no admin
 prompt. Default folder: `%LOCALAPPDATA%\Programs\Flash Monitors`.
 
@@ -109,7 +108,7 @@ settings go to `%APPDATA%\FlashMonitors` instead.
 
 ## How it runs
 
-Like GameMonitor 1.4, it runs as two programs from the same exe:
+It runs as two programs from the same exe:
 
 * **Background part** (tray icon): watches for games, switches the monitor and iCUE
   profile. No window, so nothing graphical runs while you play.
