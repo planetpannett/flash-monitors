@@ -1,0 +1,7 @@
+/target
+/dist
+settings.json
+settings.json.tmp
+icon-cache/
+GameMonitor-crash.log
+/.wix-tools

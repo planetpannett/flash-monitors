@@ -1,0 +1,35 @@
+## Flash Monitors 1.0.0 – first release
+
+Flash Monitors is the Rust rewrite of GameMonitor 1.4, with a new name, look and features. It reads
+GameMonitor's settings.json and icon cache, so your games and choices carry straight over.
+
+### Games and monitors
+ - When a game starts, its monitor becomes the primary display; when the last game closes, the desktop monitor is primary again. A game with no monitor of its own uses the Game monitor from Settings
+ - The game is paused for a moment while the displays switch, so it opens on the right screen
+ - Game starts are noticed by checking the process list four times a second (no WMI); games added from a scan are also matched by install folder, so launcher stubs work
+ - Scan for games finds Steam, Epic Games, GOG, EA app, Ubisoft Connect, Battle.net and Xbox games. It notices launcher games that aren't installed any more and asks before removing them ("Remove N and close" / "Cancel and close"); games you added by hand are never removed
+ - Games list: Compact, Standard, Large or Tiles view; filter by launcher; sort by Name or Date added – all remembered
+
+### iCUE lighting and sound
+ - Switches your iCUE profile for games and back again (through Corsair's iCUE plugin for the Elgato Stream Deck)
+ - Settings → Sound: Game sound output while playing, and Desktop sound output afterwards – or "Restore the previous device". Sound switches run on their own thread, so a slow sound device can never hold up the monitor switch
+
+### Icons
+ - Settings → Steam → Use my Steam artwork: Steam games, and non-Steam games you've added to Steam, use the icon Steam shows – including custom icons from Steam Art Manager. Refresh re-syncs them
+ - Optional Steam Web API key for Steam's own icons
+ - Sharp icons at any display scaling
+
+### Look
+ - Blue, dark-only design with a new logo: a flat monitor with a lightning bolt
+ - No Windows title bar: minimise, maximise and close are inside the app; drag the header to move, resize from any edge; rounded corners on Windows 11
+ - Dark tray menu; left-click the tray icon to open the window
+ - Status strip: "Watching for games", and while you play a red light with the game and the monitor it switched to
+
+### Setup and updates
+ - Setup wizard (FlashMonitors-Setup-1.0.0.exe) in Flash Monitors' own style: Welcome, Location, Options, Install, Finish. Installs for your Windows user only (no admin prompt), with Start menu and desktop shortcuts, Launch at startup and an Apps & features entry
+ - The setup replaces older copies (GameMonitor, earlier Flash Monitors setups or .msi) and keeps your settings
+ - Uninstall from Apps & features, with "Also remove my games and settings" (off by default)
+ - Settings → Updates → Check for updates: looks for a newer release on GitHub and, if there is one, downloads and installs it (your settings are kept) and starts Flash Monitors again
+
+### Troubleshooting
+ - Settings → Troubleshooting → Crash log: FlashMonitors-crash.log records games starting and closing, monitor, iCUE and sound switches, crashes (including crashes in Windows code, with the DLL and offset), and the game watcher stopping for 20 s
