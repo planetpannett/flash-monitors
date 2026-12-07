@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Flash Monitors installer (WiX Toolset 5). Build it with build-msi.bat in the project folder.
+
+  A small wizard: Welcome → Install folder → Install → Finish (with "Launch Flash Monitors").
+  Installs for the current user (no admin prompt) into %LOCALAPPDATA%\Programs\Flash Monitors,
+  with Start menu and desktop shortcuts. Your settings.json, icon cache and log live in the
+  install folder and are kept when you upgrade or uninstall.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="Flash Monitors"
+           Manufacturer="Flash"
+           Version="$(var.Version)"
+           UpgradeCode="7B2E4C1A-5D3F-4E8B-9A61-3C0F2D7E9B45"
+           Scope="perUser"
+           Compressed="yes">
+
+    <!-- installing a newer version replaces the old one; an older one is refused -->
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Flash Monitors is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- icons: Add/Remove Programs, Start menu and desktop shortcuts -->
+    <Icon Id="AppIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <!-- (the wizard already hides "Modify" in Apps & features) -->
+
+    <!-- the wizard -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.BannerBmp)" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.DialogBmp)" />
+    <UI>
+      <!-- no licence page: Welcome goes straight to the install folder -->
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" />
+      <!-- "Launch Flash Monitors" on the last page -->
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApp"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Flash Monitors" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <CustomAction Id="LaunchApp" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]FlashMonitors.exe&quot;"
+                  Return="asyncNoWait" Impersonate="yes" />
+
+    <!-- folders -->
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="LocalPrograms" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Flash Monitors" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <!-- the program -->
+    <!-- a fixed Guid: a component holding a file with a registry key path can't have one made up -->
+    <Component Id="MainExe" Directory="INSTALLFOLDER" Guid="3F8A6C2E-91B4-4D7A-8E15-6B0C9D2F4A71">
+      <File Id="FlashMonitorsExe" Source="$(var.ExePath)" Name="FlashMonitors.exe" KeyPath="no" />
+      <RegistryValue Root="HKCU" Key="Software\FlashMonitors\Installer" Name="Program" Type="string"
+                     Value="[INSTALLFOLDER]" KeyPath="yes" />
+      <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+      <RemoveFolder Id="RemoveLocalPrograms" Directory="LocalPrograms" On="uninstall" />
+    </Component>
+
+    <!-- Start menu shortcut (same taskbar identity as the app, so pinning keeps the icon) -->
+    <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
+      <Shortcut Id="StartMenuLink" Name="Flash Monitors" Description="Play fullscreen games on any monitor"
+                Target="[INSTALLFOLDER]FlashMonitors.exe" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon">
+        <ShortcutProperty Key="System.AppUserModel.ID" Value="FlashMonitors.App" />
+      </Shortcut>
+      <RegistryValue Root="HKCU" Key="Software\FlashMonitors\Installer" Name="StartMenu" Type="integer"
+                     Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- desktop shortcut -->
+    <Component Id="DesktopShortcut" Directory="DesktopFolder">
+      <Shortcut Id="DesktopLink" Name="Flash Monitors" Description="Play fullscreen games on any monitor"
+                Target="[INSTALLFOLDER]FlashMonitors.exe" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon">
+        <ShortcutProperty Key="System.AppUserModel.ID" Value="FlashMonitors.App" />
+      </Shortcut>
+      <RegistryValue Root="HKCU" Key="Software\FlashMonitors\Installer" Name="Desktop" Type="integer"
+                     Value="1" KeyPath="yes" />
+    </Component>
+
+    <Feature Id="Main" Title="Flash Monitors" Level="1">
+      <ComponentRef Id="MainExe" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+  </Package>
+</Wix>
