@@ -67,7 +67,7 @@ pub fn show(ui: &mut Ui, pal: &Pal, displays: &[Display]) -> Vec<MonitorsAction>
                 let outline = if primary {
                     theme::ACCENT
                 } else if hovered {
-                    theme::LINK
+                    pal.link
                 } else {
                     pal.border
                 };

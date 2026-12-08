@@ -39,10 +39,53 @@ pub struct Pal {
     pub danger_text: Color32,
     pub remove_text: Color32,
     pub danger_hover: Color32,
+    /// links, focus rings and icon tint
+    pub link: Color32,
+    /// text on `accent_soft`
+    pub on_accent_soft: Color32,
+    /// count badge text (unselected)
+    pub badge_text: Color32,
+    pub dark: bool,
 }
 
 impl Pal {
+    /// The dark palette (the default).
     pub fn new() -> Self {
+        Self::dark()
+    }
+
+    pub fn for_mode(dark: bool) -> Self {
+        if dark {
+            Self::dark()
+        } else {
+            Self::light()
+        }
+    }
+
+    pub fn light() -> Self {
+        Pal {
+            bg: rgb(0xF3, 0xF5, 0xF8),
+            card: rgb(0xFF, 0xFF, 0xFF),
+            border: rgb(0xDD, 0xE2, 0xEA),
+            outline: rgb(0xC9, 0xD0, 0xDB),
+            text: rgb(0x14, 0x17, 0x1C),
+            text_soft: rgb(0x2A, 0x30, 0x3A),
+            muted: rgb(0x5D, 0x65, 0x73),
+            input: rgb(0xEB, 0xEE, 0xF3),
+            input_hover: rgb(0xE0, 0xE5, 0xEC),
+            dropdown: rgb(0xFF, 0xFF, 0xFF),
+            accent_soft: rgb(0xDC, 0xE9, 0xFF),
+            danger_text: rgb(0xC9, 0x3C, 0x3C),
+            remove_text: rgb(0x3A, 0x40, 0x4C),
+            danger_hover: rgb(0xFB, 0xE3, 0xE3),
+            link: rgb(0x09, 0x69, 0xDA),
+            on_accent_soft: rgb(0x0B, 0x3A, 0x8C),
+            badge_text: rgb(0x4A, 0x52, 0x62),
+            dark: false,
+        }
+    }
+
+    pub fn dark() -> Self {
         Pal {
             bg: rgb(0x0E, 0x10, 0x14),
             card: rgb(0x17, 0x1A, 0x21),
@@ -58,6 +101,10 @@ impl Pal {
             danger_text: rgb(0xF8, 0x71, 0x71),
             remove_text: rgb(0xD5, 0xD9, 0xE2),
             danger_hover: rgb(0x3A, 0x1E, 0x24),
+            link: LINK,
+            on_accent_soft: ON_ACCENT_SOFT,
+            badge_text: BADGE_TEXT,
+            dark: true,
         }
     }
 }
@@ -118,7 +165,7 @@ pub fn install_fonts(ctx: &egui::Context) {
 // ---------------------------------------------------------------------------- global style
 
 pub fn apply(ctx: &egui::Context, pal: &Pal) {
-    let mut v = egui::Visuals::dark();
+    let mut v = if pal.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
     v.panel_fill = pal.bg;
     v.window_fill = pal.dropdown;
     v.window_stroke = Stroke::new(1.0, pal.border);
@@ -128,8 +175,8 @@ pub fn apply(ctx: &egui::Context, pal: &Pal) {
     v.faint_bg_color = pal.card;
     v.override_text_color = Some(pal.text);
     v.selection.bg_fill = pal.accent_soft;
-    v.selection.stroke = Stroke::new(1.0, LINK);
-    v.hyperlink_color = LINK;
+    v.selection.stroke = Stroke::new(1.0, pal.link);
+    v.hyperlink_color = pal.link;
     for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
         w.rounding = Rounding::same(8.0);
         w.bg_stroke = Stroke::NONE;
@@ -146,8 +193,12 @@ pub fn apply(ctx: &egui::Context, pal: &Pal) {
     v.widgets.open.weak_bg_fill = pal.input_hover;
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, pal.text);
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, pal.border);
-    v.popup_shadow =
-        egui::epaint::Shadow { offset: vec2(0.0, 6.0), blur: 18.0, spread: 0.0, color: Color32::from_black_alpha(90) };
+    v.popup_shadow = egui::epaint::Shadow {
+        offset: vec2(0.0, 6.0),
+        blur: 18.0,
+        spread: 0.0,
+        color: Color32::from_black_alpha(if pal.dark { 90 } else { 35 }),
+    };
     ctx.set_visuals(v);
 
     ctx.style_mut(|s| {
@@ -359,11 +410,11 @@ pub fn button(
         Kind::Outline => (
             if hovered { pal.input } else { pal.card },
             pal.text_soft,
-            LINK,
+            pal.link,
             Stroke::new(1.0, if hovered { pal.input_hover } else { pal.outline }),
         ),
         Kind::Neutral => (if hovered { pal.input_hover } else { pal.input }, pal.text, pal.text, Stroke::NONE),
-        Kind::Link => (if hovered { pal.input } else { Color32::TRANSPARENT }, LINK, LINK, Stroke::NONE),
+        Kind::Link => (if hovered { pal.input } else { Color32::TRANSPARENT }, pal.link, pal.link, Stroke::NONE),
         Kind::Plain => (if hovered { pal.input } else { Color32::TRANSPARENT }, pal.text, pal.text, Stroke::NONE),
     };
     let (fill, fg, icon_c) = if enabled {
@@ -473,7 +524,7 @@ pub fn segmented(
                 let bw = (text_width(ui, &b, &bold(11.0)) + 10.0).max(20.0);
                 let br = Rect::from_center_size(pos2(r.right() - 10.0 - bw / 2.0, r.center().y), vec2(bw, 18.0));
                 // a deeper blue pill cut into the selected tab; near-black on an unselected one
-                let (bfill, bfg) = if is_sel { (BADGE_ON_ACCENT, WHITE) } else { (pal.bg, BADGE_TEXT) };
+                let (bfill, bfg) = if is_sel { (BADGE_ON_ACCENT, WHITE) } else { (pal.bg, pal.badge_text) };
                 ui.painter().rect_filled(br, 9.0, bfill);
                 ui.painter().text(br.center(), Align2::CENTER_CENTER, b, bold(11.0), bfg);
             }
@@ -515,7 +566,11 @@ pub fn checkbox(ui: &mut Ui, pal: &Pal, checked: bool) -> Response {
         ui.painter().line_segment([pts[0], pts[1]], Stroke::new(1.8, WHITE));
         ui.painter().line_segment([pts[1], pts[2]], Stroke::new(1.8, WHITE));
     } else {
-        ui.painter().rect_stroke(b.shrink(1.0), 5.0, Stroke::new(2.0, if resp.hovered() { LINK } else { pal.muted }));
+        ui.painter().rect_stroke(
+            b.shrink(1.0),
+            5.0,
+            Stroke::new(2.0, if resp.hovered() { pal.link } else { pal.muted }),
+        );
     }
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
@@ -528,7 +583,7 @@ pub fn letter_icon(ui: &mut Ui, pal: &Pal, name: &str, size: f32) {
     let shades = [ACCENT, rgb(0x2B, 0x5C, 0xB8), rgb(0x3A, 0x42, 0x56)];
     let h = name.bytes().fold(0usize, |a, b| a.wrapping_mul(31).wrapping_add(b as usize));
     let fill = if size < 32.0 { pal.accent_soft } else { shades[h % shades.len()] };
-    let fg = if size < 32.0 { LINK } else { WHITE };
+    let fg = if size < 32.0 { pal.link } else { WHITE };
     ui.painter().rect_filled(rect, size / 4.0, fill);
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, letter, bold(size * 0.42), fg);
 }
@@ -586,7 +641,7 @@ pub fn dropdown_sized(
     let mut x = rect.left() + 12.0;
     if let Some(ic) = icon {
         let ir = Rect::from_center_size(pos2(x + 7.5, rect.center().y), vec2(15.0, 15.0));
-        paint_icon(ui.painter(), ir, ic, if enabled { LINK } else { pal.muted }, 1.8);
+        paint_icon(ui.painter(), ir, ic, if enabled { pal.link } else { pal.muted }, 1.8);
         x += 15.0 + 9.0;
     }
     let max_text = rect.right() - 30.0 - x;

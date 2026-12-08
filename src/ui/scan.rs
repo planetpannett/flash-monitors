@@ -255,7 +255,7 @@ impl ScanState {
                 ui.vertical_centered(|ui| {
                     ui.label(RichText::new("Scanning your launchers…").font(theme::font(13.0)).color(pal.text));
                     ui.add_space(10.0);
-                    ui.add(egui::Spinner::new().size(24.0).color(theme::LINK));
+                    ui.add(egui::Spinner::new().size(24.0).color(pal.link));
                     ui.add_space(8.0);
                     ui.label(RichText::new(&self.detail).font(theme::font(11.0)).color(pal.muted));
                 });
@@ -360,7 +360,7 @@ impl ScanState {
                             names.join(", ")
                         );
                         let text = theme::fit_text(ui, &text, &theme::font(11.5), ui.available_width());
-                        ui.label(RichText::new(text).font(theme::font(11.5)).color(theme::ON_ACCENT_SOFT));
+                        ui.label(RichText::new(text).font(theme::font(11.5)).color(pal.on_accent_soft));
                     });
                 ui.add_space(10.0);
             }
@@ -520,7 +520,7 @@ impl ScanState {
                 RichText::new(format!("New games will open on {target}")).font(theme::font(11.5)).color(pal.muted),
             );
             if let Some(m) = &self.steam_msg {
-                ui.label(RichText::new(m).font(theme::font(11.5)).color(theme::LINK));
+                ui.label(RichText::new(m).font(theme::font(11.5)).color(pal.link));
             }
             ui.add_space(6.0);
             let n = self.selected(settings, &hidden).len();

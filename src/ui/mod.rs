@@ -34,6 +34,17 @@ const DROPDOWN_W: f32 = 262.0;
 const ALL_LAUNCHERS: &str = "All games";
 
 /// The game list views: (settings value, label, icon), smallest first.
+const THEMES: [(&str, &str); 3] = [("auto", "Auto"), ("light", "Light"), ("dark", "Dark")];
+
+/// Is Windows set to light mode for apps? (Settings > Personalisation > Colours)
+fn windows_uses_light_theme() -> bool {
+    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
+        .and_then(|k| k.get_value::<u32, _>("AppsUseLightTheme"))
+        .map(|v| v != 0)
+        .unwrap_or(false)
+}
+
 const VIEWS: [(&str, &str, Icon); 4] = [
     ("compact", "Compact", Icon::ViewCompact),
     ("standard", "Standard", Icon::ViewStandard),
@@ -174,6 +185,7 @@ enum Action {
     RefreshAllIcons,
     SetSort(bool),
     SetView(&'static str),
+    SetTheme(&'static str),
     SetGameAudio(Option<AudioDevice>),
     SetDesktopAudio(Option<AudioDevice>),
     SetRestoreAudio(bool),
@@ -224,6 +236,9 @@ struct App {
     last_audio_check: Instant,
     /// Check for updates (filled in by a background thread)
     update: Arc<Mutex<update::State>>,
+    /// Windows is set to light mode for apps (for the Auto theme)
+    system_light: bool,
+    last_theme_check: Instant,
 }
 
 impl App {
@@ -267,6 +282,8 @@ impl App {
             audio_devices: crate::audio::devices(),
             last_audio_check: Instant::now(),
             update: Arc::new(Mutex::new(update::State::Idle)),
+            system_light: windows_uses_light_theme(),
+            last_theme_check: Instant::now(),
         };
         // pick up artwork changed in Steam Art Manager since last time (quietly)
         if app.settings.steam_art_enabled() {
@@ -832,6 +849,16 @@ impl App {
                     theme::section(ui, &pal, "APPEARANCE");
                     theme::card(&pal, 12.0).inner_margin(Margin::symmetric(16.0, 0.0)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
+                        setting_row(ui, &pal, "Theme", "Auto follows Windows' light or dark mode", |ui| {
+                            let labels: Vec<String> = THEMES.iter().rev().map(|(_, l)| l.to_string()).collect();
+                            let mode = self.settings.theme_mode();
+                            let sel = THEMES.iter().position(|(t, _)| *t == mode).unwrap_or(2);
+                            // laid out right to left, so the list is reversed
+                            if let Some(i) = theme::segmented(ui, &pal, &labels, &[], THEMES.len() - 1 - sel) {
+                                actions.push(Action::SetTheme(THEMES[THEMES.len() - 1 - i].0));
+                            }
+                        });
+                        theme::separator(ui, &pal);
                         setting_row(ui, &pal, "Game list view", "How big each game is shown on the Games tab", |ui| {
                             let labels: Vec<String> = VIEWS.iter().rev().map(|(_, l, _)| l.to_string()).collect();
                             let sel = VIEWS.iter().position(|(v, _, _)| *v == self.settings.view()).unwrap_or(1);
@@ -1027,7 +1054,7 @@ impl App {
                         });
                         if let Some(m) = self.steam_msg.lock().ok().and_then(|m| m.clone()) {
                             ui.add_space(6.0);
-                            ui.label(RichText::new(m).font(theme::font(11.5)).color(theme::LINK));
+                            ui.label(RichText::new(m).font(theme::font(11.5)).color(pal.link));
                         }
                     });
                     ui.add_space(6.0);
@@ -1220,6 +1247,28 @@ impl App {
 
     // ------------------------------------------------------------------ actions
 
+    /// Use the light or dark colours the Theme setting asks for (Auto follows Windows).
+    fn sync_theme(&mut self, ctx: &egui::Context) {
+        let mode = self.settings.theme_mode().to_string();
+        if mode == "auto" && self.last_theme_check.elapsed() >= Duration::from_secs(2) {
+            self.last_theme_check = Instant::now();
+            self.system_light = windows_uses_light_theme();
+        }
+        let dark = match mode.as_str() {
+            "light" => false,
+            "auto" => !self.system_light,
+            _ => true,
+        };
+        if dark != self.pal.dark {
+            self.pal = Pal::for_mode(dark);
+            theme::apply(ctx, &self.pal);
+            ctx.request_repaint();
+        }
+        if mode == "auto" {
+            ctx.request_repaint_after(Duration::from_secs(2));
+        }
+    }
+
     fn apply(&mut self, action: Action, ctx: &egui::Context) {
         match action {
             Action::SetTab(t) => self.tab = t,
@@ -1324,6 +1373,10 @@ impl App {
             }
             Action::SetFilter(f) => self.update_settings(|s| s.game_filter = f),
             Action::SetView(v) => self.update_settings(|s| s.game_view = Some(v.to_string())),
+            Action::SetTheme(t) => {
+                self.update_settings(|s| s.theme = Some(t.to_string()));
+                self.sync_theme(ctx);
+            }
             Action::SetGameAudio(d) => self.update_settings(|s| s.game_audio = d),
             Action::SetDesktopAudio(d) => self.update_settings(|s| s.desktop_audio = d),
             Action::SetRestoreAudio(on) => self.update_settings(|s| s.audio_restore_previous = Some(on)),
@@ -1488,29 +1541,45 @@ impl App {
 
 /// A settings card row: title and subtitle on the left, controls on the right.
 fn setting_row(ui: &mut Ui, pal: &Pal, title: &str, subtitle: &str, controls: impl FnOnce(&mut Ui)) {
-    ui.add_space(13.0);
-    // controls first (on the right), then the text fills the space left and wraps, so it never
-    // runs under the controls
+    // One settings row: title and subtitle on the left, controls on the right, both centred on
+    // the same line. The text is measured first so the row's height is known before anything is
+    // placed; the controls' width comes from the last frame (it only changes when they do).
+    const CONTROL_H: f32 = 36.0;
+    const PAD_Y: f32 = 10.0;
+    const GAP: f32 = 14.0;
     let width = ui.available_width();
-    ui.allocate_ui_with_layout(vec2(width, 36.0), Layout::right_to_left(Align::Center), |ui| {
-        ui.set_min_height(36.0);
-        controls(ui);
-        ui.add_space(12.0);
-        let text_w = ui.available_width().max(120.0);
-        ui.allocate_ui_with_layout(vec2(text_w, 0.0), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(text_w);
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.add(
-                egui::Label::new(RichText::new(title).font(theme::bold(13.5)).color(pal.text))
-                    .wrap_mode(egui::TextWrapMode::Wrap),
-            );
-            ui.add(
-                egui::Label::new(RichText::new(subtitle).font(theme::font(11.5)).color(pal.muted))
-                    .wrap_mode(egui::TextWrapMode::Wrap),
-            );
-        });
-    });
-    ui.add_space(13.0);
+    let width_id = Id::new(("setting-row-controls", title));
+    let controls_w: f32 = ui.data(|d| d.get_temp::<f32>(width_id)).unwrap_or(width * 0.45);
+    let text_w = (width - controls_w - GAP).max(120.0);
+
+    let title_g = ui.fonts(|f| f.layout(title.to_owned(), theme::bold(13.5), pal.text, text_w));
+    let sub_g = ui.fonts(|f| f.layout(subtitle.to_owned(), theme::font(11.5), pal.muted, text_w));
+    let text_h = title_g.size().y + 3.0 + sub_g.size().y;
+    let row_h = text_h.max(CONTROL_H) + PAD_Y * 2.0;
+
+    let (row, _) = ui.allocate_exact_size(vec2(width, row_h), Sense::hover());
+    let top = row.center().y - text_h / 2.0;
+    let sub_top = top + title_g.size().y + 3.0;
+    ui.painter().galley(egui::pos2(row.left(), top), title_g, pal.text);
+    ui.painter().galley(egui::pos2(row.left(), sub_top), sub_g, pal.muted);
+
+    let area = Rect::from_min_max(egui::pos2(row.left() + text_w + GAP, row.top()), row.max);
+    let used = ui
+        .allocate_ui_at_rect(area, |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.set_min_height(row_h);
+                controls(ui);
+            })
+            .response
+            .rect
+        })
+        .inner;
+    // the controls' own width: from their left edge to the row's right edge
+    let measured = (row.right() - used.left()).clamp(0.0, width - 120.0 - GAP);
+    if (measured - controls_w).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(width_id, measured));
+        ui.ctx().request_repaint();
+    }
 }
 
 /// A panel drawn over the window, with the window dimmed behind it.
@@ -1568,6 +1637,7 @@ impl eframe::App for App {
             }
         }
         self.tick();
+        self.sync_theme(ctx);
         self.icons.poll(ctx);
         if crate::steam::take_icons_changed() {
             self.icons.clear(); // new Steam icons arrived
