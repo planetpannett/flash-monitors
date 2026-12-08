@@ -102,6 +102,9 @@ pub struct Settings {
     /// Games list view: "compact", "standard" (default), "large" or "tiles"
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_view: Option<String>,
+    /// Window theme: "auto" (follow Windows), "light" or "dark" (default)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
     /// Write FlashMonitors-crash.log (on unless switched off).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crash_log: Option<bool>,
@@ -142,6 +145,14 @@ impl Settings {
         match self.game_view.as_deref() {
             Some(v @ ("compact" | "large" | "tiles")) => v,
             _ => "standard",
+        }
+    }
+
+    /// "auto", "light" or "dark" (the default)
+    pub fn theme_mode(&self) -> &str {
+        match self.theme.as_deref() {
+            Some(t @ ("auto" | "light")) => t,
+            _ => "dark",
         }
     }
 
