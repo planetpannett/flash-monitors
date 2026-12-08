@@ -6,7 +6,7 @@ Plays fullscreen games on any monitor: when a game starts, Flash Monitors makes 
 the primary display (and switches your iCUE profile, if you like), then switches back when
 the last game closes.
 
-Flash Monitors is the Rust version of GameMonitor, with a new blue, dark-only design. It reads
+Flash Monitors is the Rust version of GameMonitor, with a new blue design in dark or light mode. It reads
 the same `settings.json` and icon cache, so your games and choices carry straight over.
 
 
@@ -35,7 +35,7 @@ Once installed, **Settings → Updates → Check now** finds and installs newer 
 
 ## Setup wizard (.exe) – recommended
 
-Run `build-installer.bat` to build `dist\FlashMonitors-Setup-1.0.0.exe`. It only needs Rust: the
+Run `build-installer.bat` to build `dist\FlashMonitors-Setup-1.0.1.exe`. It only needs Rust: the
 setup is Flash Monitors' own program (`FlashMonitorsSetup.exe`, same look as the app) with
 FlashMonitors.exe packed inside it, so it's one file to share.
 
@@ -63,12 +63,12 @@ While installing it:
 Uninstalling from Apps & features opens the same-style window, with "Also remove my games and
 settings" (off by default, so a reinstall picks them up again).
 
-For scripted updates: `FlashMonitors-Setup-1.0.0.exe --silent` updates with the same folder and
+For scripted updates: `FlashMonitors-Setup-1.0.1.exe --silent` updates with the same folder and
 choices, no window. `uninstall.exe --uninstall --silent` removes it and keeps settings.
 
 ## Installer (.msi)
 
-Run `build-msi.bat` to build `dist\FlashMonitors-1.0.0.msi`. It needs Rust and the .NET SDK
+Run `build-msi.bat` to build `dist\FlashMonitors-1.0.1.msi`. It needs Rust and the .NET SDK
 (https://dotnet.microsoft.com/download); a private copy of the WiX Toolset is installed into
 `.wix-tools` the first time. The installer is a small wizard (Welcome → Install folder → Install → Finish, with
 "Launch Flash Monitors" ticked) and installs for your Windows user only, so there's no admin
@@ -98,7 +98,7 @@ settings go to `%APPDATA%\FlashMonitors` instead.
   first); each game's monitor, rename (pencil, or double-click the name), remove (✕).
   The tab shows how many games you have.
 * **Scan for games**, **Monitors** and **Add game** are at the right of the tab row.
-* **Settings** tab: General (launch at startup), Appearance (game list view), Monitors (game and desktop monitor, Apply
+* **Settings** tab: General (launch at startup), Appearance (theme: Auto, Light or Dark; game list view), Monitors (game and desktop monitor, Apply
   to all), iCUE Lighting (game and desktop profiles), Sound (game and desktop sound output, or restore the
   previous device), Steam (optional API key for Steam icons),
   Troubleshooting (crash log on/off), Updates (check for updates and install them).

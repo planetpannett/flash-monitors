@@ -1,3 +1,8 @@
+## Flash Monitors 1.0.1
+
+ - New: Settings → Appearance → Theme – Auto (follows Windows' light or dark mode), Light or Dark. Dark stays the default
+ - Fixed: in Settings, each row's title and its switch, buttons or dropdown now line up on the same line, and rows are more compact
+
 ## Flash Monitors 1.0.0 – first release
 
 Flash Monitors is the Rust rewrite of GameMonitor, with a new name, look and features. It reads
