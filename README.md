@@ -9,8 +9,14 @@ the last game closes.
 Flash Monitors is the Rust version of GameMonitor, with a new blue design in dark or light mode. It reads
 the same `settings.json` and icon cache, so your games and choices carry straight over.
 
+<p align="center">
+  <img src="docs/screenshots/games.png" alt="Flash Monitors games list in dark and light mode" width="720">
+</p>
 
-![Flash Monitors](docs/screenshots/settings.png)
+<p align="center">
+  <img src="docs/screenshots/settings.png" alt="Flash Monitors settings in dark and light mode" width="49%">
+  <img src="docs/screenshots/monitors.png" alt="Flash Monitors display picker in dark and light mode" width="49%">
+</p>
 
 ## Download
 
