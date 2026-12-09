@@ -1297,13 +1297,6 @@ impl App {
                 let rates = &self.refresh_rates;
                 let (acts, outside) =
                     show_modal(ctx, &pal, "monitors", None, |ui| monitors::show(ui, &pal, &displays, rates));
-                // an open refresh rate list goes above the panel, not behind it
-                for d in &displays {
-                    let id = monitors::refresh_id(&d.gdi);
-                    if ctx.memory(|m| m.is_popup_open(id)) {
-                        ctx.move_to_top(egui::LayerId::new(Order::Foreground, id));
-                    }
-                }
                 for a in acts {
                     actions.push(match a {
                         monitors::MonitorsAction::MakePrimary(k) => Action::MakePrimary(k),
@@ -1797,14 +1790,15 @@ fn show_modal<R>(
 ) -> (R, bool) {
     let screen = ctx.screen_rect();
     let mut outside = false;
-    egui::Area::new(Id::new(("modal-dim", id))).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+    // panels sit on the Middle layer, so dropdown lists (Foreground) always open above them
+    egui::Area::new(Id::new(("modal-dim", id))).order(Order::Middle).fixed_pos(screen.min).show(ctx, |ui| {
         let resp = ui.allocate_rect(screen, Sense::click());
         ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(160));
         outside = resp.clicked();
     });
     let size = size.map(|s| vec2(s.x.min(screen.width() - 32.0), s.y.min(screen.height() - 32.0)));
     let area = egui::Area::new(Id::new(("modal", id)))
-        .order(Order::Foreground)
+        .order(Order::Middle)
         .pivot(egui::Align2::CENTER_CENTER)
         .fixed_pos(screen.center());
     let inner = area.show(ctx, |ui| {
