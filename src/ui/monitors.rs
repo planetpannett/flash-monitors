@@ -1,17 +1,26 @@
-//! The Monitors panel: shows the display layout. Click a display to make it primary.
+//! The Monitors panel: shows the display layout. Click a display to make it primary; each
+//! display's refresh rate can be changed underneath.
 use super::theme::{self, Icon, Kind, Pal};
 use crate::displays::Display;
 use egui::{pos2, vec2, Align, Align2, Color32, CursorIcon, Layout, Margin, Rect, RichText, Sense, Stroke, Ui};
+use std::collections::HashMap;
 
 const BOX_W: f32 = 520.0;
 const BOX_H: f32 = 240.0;
 
 pub enum MonitorsAction {
     MakePrimary(String),
+    /// (gdi name, Hz)
+    SetRefresh(String, u32),
     Close,
 }
 
-pub fn show(ui: &mut Ui, pal: &Pal, displays: &[Display]) -> Vec<MonitorsAction> {
+/// The refresh rate dropdown's id for a display (its popup is lifted above the panel).
+pub fn refresh_id(gdi: &str) -> egui::Id {
+    egui::Id::new(("refresh-rate", gdi))
+}
+
+pub fn show(ui: &mut Ui, pal: &Pal, displays: &[Display], rates: &HashMap<String, Vec<u32>>) -> Vec<MonitorsAction> {
     let mut actions = Vec::new();
     egui::Frame::none().inner_margin(Margin { left: 24.0, right: 24.0, top: 20.0, bottom: 18.0 }).show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -94,6 +103,60 @@ pub fn show(ui: &mut Ui, pal: &Pal, displays: &[Display]) -> Vec<MonitorsAction>
                     }
                 }
             }
+        }
+        // refresh rate per display, left to right like the layout above
+        if !displays.is_empty() {
+            ui.add_space(10.0);
+            let gap = 12.0;
+            let n = displays.len() as f32;
+            let col_w = ((BOX_W - gap * (n - 1.0)) / n).min(200.0);
+            let total = col_w * n + gap * (n - 1.0);
+            ui.horizontal(|ui| {
+                ui.set_width(BOX_W);
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.add_space((BOX_W - total) / 2.0);
+                for d in displays {
+                    ui.vertical(|ui| {
+                        ui.set_width(col_w);
+                        ui.spacing_mut().item_spacing.y = 5.0;
+                        ui.label(
+                            RichText::new(format!("{} · REFRESH RATE", d.position.to_uppercase()))
+                                .font(theme::bold(10.5))
+                                .color(pal.muted)
+                                .extra_letter_spacing(0.6),
+                        );
+                        let list = rates.get(&d.gdi).cloned().unwrap_or_default();
+                        let items: Vec<String> = list.iter().map(|hz| format!("{hz} Hz")).collect();
+                        let selected = list.iter().position(|hz| *hz == d.refresh);
+                        let current = if d.refresh > 0 { format!("{} Hz", d.refresh) } else { "Unknown".into() };
+                        let enabled = list.len() > 1;
+                        if let Some(i) = theme::dropdown_sized(
+                            ui,
+                            pal,
+                            refresh_id(&d.gdi),
+                            &current,
+                            None,
+                            &items,
+                            selected,
+                            col_w,
+                            34.0,
+                            enabled,
+                        ) {
+                            if let Some(hz) = list.get(i) {
+                                if *hz != d.refresh {
+                                    actions.push(MonitorsAction::SetRefresh(d.gdi.clone(), *hz));
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new("Refresh rates are the ones each display supports at its current resolution.")
+                    .font(theme::font(11.5))
+                    .color(pal.muted),
+            );
         }
         ui.add_space(14.0);
         ui.horizontal(|ui| {

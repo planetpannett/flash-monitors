@@ -200,6 +200,7 @@ enum Action {
     CheckUpdate,
     InstallUpdate(update::Release),
     OpenUrl(String),
+    SetRefresh(String, u32),
     SetDnd(bool),
     OpenLogFolder,
     Backup,
@@ -247,6 +248,8 @@ struct App {
     last_theme_check: Instant,
     /// result of the last back up / restore, shown under that card
     backup_msg: Option<String>,
+    /// refresh rates each display supports (by gdi name), read when the Monitors panel opens
+    refresh_rates: std::collections::HashMap<String, Vec<u32>>,
 }
 
 impl App {
@@ -293,6 +296,7 @@ impl App {
             system_light: windows_uses_light_theme(),
             last_theme_check: Instant::now(),
             backup_msg: None,
+            refresh_rates: std::collections::HashMap::new(),
         };
         // pick up artwork changed in Steam Art Manager since last time (quietly)
         if app.settings.steam_art_enabled() {
@@ -1287,10 +1291,20 @@ impl App {
         let outside = match modal {
             Modal::Monitors => {
                 let displays = self.displays.clone();
-                let (acts, outside) = show_modal(ctx, &pal, "monitors", None, |ui| monitors::show(ui, &pal, &displays));
+                let rates = &self.refresh_rates;
+                let (acts, outside) =
+                    show_modal(ctx, &pal, "monitors", None, |ui| monitors::show(ui, &pal, &displays, rates));
+                // an open refresh rate list goes above the panel, not behind it
+                for d in &displays {
+                    let id = monitors::refresh_id(&d.gdi);
+                    if ctx.memory(|m| m.is_popup_open(id)) {
+                        ctx.move_to_top(egui::LayerId::new(Order::Foreground, id));
+                    }
+                }
                 for a in acts {
                     actions.push(match a {
                         monitors::MonitorsAction::MakePrimary(k) => Action::MakePrimary(k),
+                        monitors::MonitorsAction::SetRefresh(gdi, hz) => Action::SetRefresh(gdi, hz),
                         monitors::MonitorsAction::Close => Action::CloseModal,
                     });
                 }
@@ -1379,7 +1393,17 @@ impl App {
             Action::OpenScan => self.modal = Some(Modal::Scan(ScanState::start(ctx))),
             Action::OpenMonitors => {
                 self.displays = displays::current();
+                self.refresh_rates =
+                    self.displays.iter().map(|d| (d.gdi.clone(), displays::refresh_rates(&d.gdi))).collect();
                 self.modal = Some(Modal::Monitors);
+            }
+            Action::SetRefresh(gdi, hz) => {
+                if let Err(e) = displays::set_refresh(&gdi, hz) {
+                    trace(&format!("refresh rate: {e}"));
+                    message_box("Flash Monitors", &format!("The refresh rate couldn't be changed: {e}."));
+                }
+                self.displays = displays::current();
+                self.display_keys = displays::keys(&self.displays);
             }
             Action::CloseModal => self.close_modal(),
             Action::StartRename(path, name) => self.rename = Some(Rename { path, text: name, focused: false }),
