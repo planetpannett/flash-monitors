@@ -250,6 +250,8 @@ struct App {
     backup_msg: Option<String>,
     /// refresh rates each display supports (by gdi name), read when the Monitors panel opens
     refresh_rates: std::collections::HashMap<String, Vec<u32>>,
+    /// when a refresh rate was last changed (to ignore stray picks while screens re-sync)
+    last_refresh_change: Option<Instant>,
 }
 
 impl App {
@@ -297,6 +299,7 @@ impl App {
             last_theme_check: Instant::now(),
             backup_msg: None,
             refresh_rates: std::collections::HashMap::new(),
+            last_refresh_change: None,
         };
         // pick up artwork changed in Steam Art Manager since last time (quietly)
         if app.settings.steam_art_enabled() {
@@ -1398,6 +1401,14 @@ impl App {
                 self.modal = Some(Modal::Monitors);
             }
             Action::SetRefresh(gdi, hz) => {
+                // a display change makes the screens re-sync for a moment: ignore any other
+                // pick until that's over, so one click can only ever change one display
+                if self.last_refresh_change.map(|t| t.elapsed() < Duration::from_secs(4)).unwrap_or(false) {
+                    trace("refresh rate: ignored a second change made straight after the first");
+                    return;
+                }
+                self.last_refresh_change = Some(Instant::now());
+                ctx.memory_mut(|m| m.close_popup());
                 if let Err(e) = displays::set_refresh(&gdi, hz) {
                     trace(&format!("refresh rate: {e}"));
                     message_box("Flash Monitors", &format!("The refresh rate couldn't be changed: {e}."));
@@ -1525,8 +1536,17 @@ impl App {
             }
             Action::SetDnd(on) => self.update_settings(|s| s.dnd_while_gaming = Some(on)),
             Action::OpenLogFolder => {
+                use std::os::windows::process::CommandExt;
                 let path = crate::log::full_path();
-                let _ = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
+                let mut cmd = std::process::Command::new("explorer");
+                // Explorer wants /select,"path" exactly – Rust's own quoting would wrap the
+                // whole argument and Explorer would open Documents instead
+                if path.exists() {
+                    cmd.raw_arg(format!("/select,\"{}\"", path.display()));
+                } else if let Some(dir) = path.parent() {
+                    cmd.raw_arg(format!("\"{}\"", dir.display()));
+                }
+                let _ = cmd.spawn();
             }
             Action::Backup => {
                 let file = rfd::FileDialog::new()

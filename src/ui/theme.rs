@@ -693,26 +693,40 @@ pub fn dropdown_sized(
     }
     let resp = if hovered { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp };
     let mut picked = None;
-    egui::popup_below_widget(ui, id, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+    // open the list on whichever side of the box has room, and scroll it if it's long, so it
+    // never jumps about or runs off the window
+    let screen = ui.ctx().screen_rect();
+    let below = screen.bottom() - rect.bottom() - 12.0;
+    let above = rect.top() - screen.top() - 12.0;
+    let list_h = items.len().max(1) as f32 * 34.0 + 12.0;
+    let (side, room) = if list_h <= below || below >= above {
+        (egui::AboveOrBelow::Below, below)
+    } else {
+        (egui::AboveOrBelow::Above, above)
+    };
+    let max_h = room.max(120.0).min(list_h);
+    egui::popup_above_or_below_widget(ui, id, &resp, side, egui::PopupCloseBehavior::CloseOnClick, |ui| {
         ui.set_min_width(width - 12.0);
-        ui.spacing_mut().item_spacing.y = 2.0;
-        for (i, item) in items.iter().enumerate() {
-            let is_sel = selected == Some(i);
-            let (r, row) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
-            if is_sel {
-                ui.painter().rect_filled(r, 6.0, pal.accent_soft);
-            } else if row.hovered() {
-                ui.painter().rect_filled(r, 6.0, pal.input_hover);
+        egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for (i, item) in items.iter().enumerate() {
+                let is_sel = selected == Some(i);
+                let (r, row) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+                if is_sel {
+                    ui.painter().rect_filled(r, 6.0, pal.accent_soft);
+                } else if row.hovered() {
+                    ui.painter().rect_filled(r, 6.0, pal.input_hover);
+                }
+                let text = fit_text(ui, item, &font(13.0), r.width() - 20.0);
+                ui.painter().text(pos2(r.left() + 10.0, r.center().y), Align2::LEFT_CENTER, text, font(13.0), pal.text);
+                if row.clicked() {
+                    picked = Some(i);
+                }
             }
-            let text = fit_text(ui, item, &font(13.0), r.width() - 20.0);
-            ui.painter().text(pos2(r.left() + 10.0, r.center().y), Align2::LEFT_CENTER, text, font(13.0), pal.text);
-            if row.clicked() {
-                picked = Some(i);
+            if items.is_empty() {
+                ui.label(egui::RichText::new("Nothing to choose").font(font(12.0)).color(pal.muted));
             }
-        }
-        if items.is_empty() {
-            ui.label(egui::RichText::new("Nothing to choose").font(font(12.0)).color(pal.muted));
-        }
+        });
     });
     picked
 }
