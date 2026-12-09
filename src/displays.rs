@@ -22,6 +22,8 @@ pub struct Display {
     pub width: i32,
     pub height: i32,
     pub is_primary: bool,
+    /// current refresh rate in Hz (0 if Windows doesn't say)
+    pub refresh: u32,
     pub number: usize,
     pub position: String,
 }
@@ -188,6 +190,7 @@ fn raw_displays() -> Vec<Display> {
             width: dm.dmPelsWidth as i32,
             height: dm.dmPelsHeight as i32,
             is_primary: dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE != 0,
+            refresh: if dm.dmDisplayFrequency > 1 { dm.dmDisplayFrequency } else { 0 },
             number: 0,
             position: "Display".into(),
         });
@@ -199,6 +202,60 @@ fn raw_displays() -> Vec<Display> {
         }
     }
     out
+}
+
+/// Refresh rates (Hz) a display supports at its current resolution and colour depth,
+/// lowest first.
+pub fn refresh_rates(gdi: &str) -> Vec<u32> {
+    let name = wide(gdi);
+    let mut cur = DEVMODEW::new();
+    if unsafe { EnumDisplaySettingsW(name.as_ptr(), ENUM_CURRENT_SETTINGS, &mut cur) } == 0 {
+        return Vec::new();
+    }
+    let mut rates = Vec::new();
+    for i in 0..4096u32 {
+        let mut dm = DEVMODEW::new();
+        if unsafe { EnumDisplaySettingsW(name.as_ptr(), i, &mut dm) } == 0 {
+            break;
+        }
+        if dm.dmPelsWidth == cur.dmPelsWidth
+            && dm.dmPelsHeight == cur.dmPelsHeight
+            && dm.dmBitsPerPel == cur.dmBitsPerPel
+            && dm.dmDisplayFrequency > 1
+        {
+            rates.push(dm.dmDisplayFrequency);
+        }
+    }
+    if cur.dmDisplayFrequency > 1 {
+        rates.push(cur.dmDisplayFrequency);
+    }
+    rates.sort_unstable();
+    rates.dedup();
+    rates
+}
+
+/// Change a display's refresh rate (kept by Windows after a restart).
+pub fn set_refresh(gdi: &str, hz: u32) -> Result<(), String> {
+    let name = wide(gdi);
+    let mut dm = DEVMODEW::new();
+    if unsafe { EnumDisplaySettingsW(name.as_ptr(), ENUM_CURRENT_SETTINGS, &mut dm) } == 0 {
+        return Err("couldn't read the display's settings".into());
+    }
+    if dm.dmDisplayFrequency == hz {
+        return Ok(());
+    }
+    dm.dmDisplayFrequency = hz;
+    dm.dmFields = DM_DISPLAYFREQUENCY;
+    let test = unsafe { ChangeDisplaySettingsExW(name.as_ptr(), &dm, 0, CDS_TEST, std::ptr::null()) };
+    if test != DISP_CHANGE_SUCCESSFUL {
+        return Err(format!("the display doesn't accept {hz} Hz (code {test})"));
+    }
+    let result = unsafe { ChangeDisplaySettingsExW(name.as_ptr(), &dm, 0, CDS_UPDATEREGISTRY, std::ptr::null()) };
+    if result != DISP_CHANGE_SUCCESSFUL {
+        return Err(format!("Windows didn't allow the change (code {result})"));
+    }
+    trace(&format!("refresh rate of {gdi} set to {hz} Hz"));
+    Ok(())
 }
 
 /// Connected displays, ordered and named left to right.

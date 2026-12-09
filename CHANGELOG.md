@@ -1,3 +1,13 @@
+## Flash Monitors 1.0.2
+
+ - New: Settings → General → Do Not Disturb while gaming – hides Windows notifications while a game runs and puts them back when the last game closes (if Do Not Disturb was already on, it's left alone)
+ - New: Settings → Backup & restore – save your games, settings and icons to one .zip file, or restore them from one (it asks first)
+ - New: Monitors – change each display's refresh rate from the dropdown under it
+ - New: Settings → About – version and a link to the GitHub page
+ - New: Settings → Troubleshooting → Open file location – shows the crash log in File Explorer (while the crash log is on)
+ - Changed: Settings sections are in a more logical order (Sound now comes before iCUE Lighting; Troubleshooting moved below Updates)
+ - Changed: "Apply to all" is now a small button with an icon, like "Open file location"
+
 ## Flash Monitors 1.0.1
 
  - New: Settings → Appearance → Theme – Auto (follows Windows' light or dark mode), Light or Dark. Dark stays the default

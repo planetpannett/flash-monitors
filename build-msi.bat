@@ -3,7 +3,7 @@ rem Build the Flash Monitors installer (dist\FlashMonitors-<version>.msi). Run f
 rem Needs Rust (https://rustup.rs) and the .NET SDK (for the WiX Toolset, installed below if missing).
 setlocal
 cd /d "%~dp0"
-set VERSION=1.0.1
+set VERSION=1.0.2
 set WIXVER=5.0.2
 
 echo === Building FlashMonitors.exe ===

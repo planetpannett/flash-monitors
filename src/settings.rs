@@ -108,6 +108,9 @@ pub struct Settings {
     /// Write FlashMonitors-crash.log (on unless switched off).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crash_log: Option<bool>,
+    /// Turn on Windows' Do Not Disturb while a game is running (off unless switched on).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dnd_while_gaming: Option<bool>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -166,6 +169,10 @@ impl Settings {
 
     pub fn crash_log_enabled(&self) -> bool {
         self.crash_log.unwrap_or(true)
+    }
+
+    pub fn dnd_enabled(&self) -> bool {
+        self.dnd_while_gaming.unwrap_or(false)
     }
 
     pub fn profile(&self, which: &str) -> Option<&Profile> {

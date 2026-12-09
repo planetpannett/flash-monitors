@@ -10,7 +10,7 @@ cd /d "%~dp0"
 
 set "VERSION="
 for /f "tokens=2 delims== " %%V in ('findstr /b /c:"version" Cargo.toml') do if not defined VERSION set "VERSION=%%~V"
-if not defined VERSION set VERSION=1.0.1
+if not defined VERSION set VERSION=1.0.2
 
 echo === Building Flash Monitors %VERSION% and its setup ===
 cargo build --release --bin FlashMonitors --bin FlashMonitorsSetup
