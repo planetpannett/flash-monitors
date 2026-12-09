@@ -15,7 +15,11 @@ the same `settings.json` and icon cache, so your games and choices carry straigh
 
 <p align="center">
   <img src="docs/screenshots/settings.png" alt="Flash Monitors settings in dark and light mode" width="49%">
-  <img src="docs/screenshots/monitors.png" alt="Flash Monitors display picker in dark and light mode" width="49%">
+  <img src="docs/screenshots/settings-more.png" alt="Flash Monitors backup, updates and about settings in dark and light mode" width="49%">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/monitors.png" alt="Flash Monitors displays panel with refresh rates in dark and light mode" width="49%">
 </p>
 
 ## Download
