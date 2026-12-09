@@ -1,6 +1,6 @@
 [package]
 name = "flashmonitors"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
 description = "Flash Monitors – switches the primary monitor (and iCUE profile) when a game starts"
 publish = false
@@ -27,6 +27,7 @@ winreg = "0.52"
 sha1_smol = { version = "1", features = ["std"] }
 base64 = "0.22"
 ureq = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [build-dependencies]
 winresource = "0.1"

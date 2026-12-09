@@ -235,6 +235,11 @@ pub enum Icon {
     ViewStandard,
     ViewLarge,
     ViewTiles,
+    Copy,
+    Folder,
+    Download,
+    Upload,
+    External,
 }
 
 /// Draw a line icon centred in `rect`. Shapes are on a 24-unit grid, like the design.
@@ -345,6 +350,36 @@ pub fn paint_icon(p: &Painter, rect: Rect, icon: Icon, colour: Color32, width: f
             line(tip, tip + vec2(0.0, -5.0 * s));
             line(tip, tip + vec2(-5.0 * s, 0.0));
         }
+        Icon::Copy => {
+            // two overlapping pages
+            p.rect_stroke(Rect::from_min_max(at(8.0, 8.0), at(20.0, 20.0)), 2.0 * s, st);
+            p.add(egui::Shape::line(vec![at(4.0, 16.0), at(4.0, 4.0), at(16.0, 4.0)], st));
+        }
+        Icon::Folder => {
+            p.add(egui::Shape::closed_line(
+                vec![at(3.0, 6.0), at(9.0, 6.0), at(11.0, 8.0), at(21.0, 8.0), at(21.0, 19.0), at(3.0, 19.0)],
+                st,
+            ));
+        }
+        Icon::Download | Icon::Upload => {
+            // tray with an arrow down into it (or up out of it)
+            p.add(egui::Shape::line(vec![at(4.0, 15.0), at(4.0, 20.0), at(20.0, 20.0), at(20.0, 15.0)], st));
+            line(at(12.0, 3.0), at(12.0, 15.0));
+            if icon == Icon::Download {
+                p.add(egui::Shape::line(vec![at(7.5, 10.5), at(12.0, 15.0), at(16.5, 10.5)], st));
+            } else {
+                p.add(egui::Shape::line(vec![at(7.5, 7.5), at(12.0, 3.0), at(16.5, 7.5)], st));
+            }
+        }
+        Icon::External => {
+            // box with an arrow out of its corner
+            p.add(egui::Shape::line(
+                vec![at(13.0, 4.0), at(4.0, 4.0), at(4.0, 20.0), at(20.0, 20.0), at(20.0, 11.0)],
+                st,
+            ));
+            line(at(11.0, 13.0), at(20.0, 4.0));
+            p.add(egui::Shape::line(vec![at(14.0, 4.0), at(20.0, 4.0), at(20.0, 10.0)], st));
+        }
     }
 }
 
@@ -386,6 +421,8 @@ pub enum Kind {
     Link,
     /// No background until hovered, normal text
     Plain,
+    /// Light blue tint, blue text (small actions beside a setting)
+    Soft,
 }
 
 /// A rounded button. `width` None sizes it to its text (never wraps or clips).
@@ -399,7 +436,7 @@ pub fn button(
     height: f32,
     enabled: bool,
 ) -> Response {
-    let font_id = if matches!(kind, Kind::Accent | Kind::Link) { bold(12.5) } else { font(12.5) };
+    let font_id = if matches!(kind, Kind::Accent | Kind::Link | Kind::Soft) { bold(12.5) } else { font(12.5) };
     let icon_w = if icon.is_some() { 15.0 + 7.0 } else { 0.0 };
     let natural = text_width(ui, text, &font_id) + icon_w + if icon.is_some() { 26.0 } else { 28.0 };
     let w = width.map(|w| w.max(natural)).unwrap_or(natural);
@@ -416,6 +453,7 @@ pub fn button(
         Kind::Neutral => (if hovered { pal.input_hover } else { pal.input }, pal.text, pal.text, Stroke::NONE),
         Kind::Link => (if hovered { pal.input } else { Color32::TRANSPARENT }, pal.link, pal.link, Stroke::NONE),
         Kind::Plain => (if hovered { pal.input } else { Color32::TRANSPARENT }, pal.text, pal.text, Stroke::NONE),
+        Kind::Soft => (pal.link.gamma_multiply(if hovered { 0.22 } else { 0.12 }), pal.link, pal.link, Stroke::NONE),
     };
     let (fill, fg, icon_c) = if enabled {
         (fill, fg, icon_c)
@@ -425,7 +463,7 @@ pub fn button(
         (fill, pal.muted.gamma_multiply(0.8), pal.muted.gamma_multiply(0.8))
     };
     if ui.is_rect_visible(rect) {
-        let r = 9.0;
+        let r = if kind == Kind::Soft { 7.0 } else { 9.0 };
         ui.painter().rect_filled(rect, r, fill);
         if stroke != Stroke::NONE {
             ui.painter().rect_stroke(rect.shrink(0.5), r, stroke);

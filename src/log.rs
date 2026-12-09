@@ -150,6 +150,16 @@ unsafe extern "system" fn on_crash(info: *mut ExceptionPointers) -> i32 {
     0 // EXCEPTION_CONTINUE_SEARCH: let Windows end the program as usual
 }
 
+/// Today's date as "YYYY-MM-DD" (for file names).
+pub fn today() -> String {
+    now_string(true).chars().take(10).collect()
+}
+
+/// Full path of the log file (it lives in the data folder, the current directory).
+pub fn full_path() -> std::path::PathBuf {
+    std::env::current_dir().map(|d| d.join(PATH)).unwrap_or_else(|_| PATH.into())
+}
+
 /// Local time as "YYYY-MM-DD HH:MM:SS" (with_date) or "HH:MM:SS".
 fn now_string(with_date: bool) -> String {
     #[repr(C)]

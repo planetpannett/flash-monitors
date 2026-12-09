@@ -8,6 +8,7 @@ mod monitors;
 mod scan;
 mod theme;
 
+use crate::backup;
 use crate::displays::{self, Display};
 use crate::icons;
 use crate::icue;
@@ -29,6 +30,7 @@ use std::time::{Duration, Instant, SystemTime};
 use theme::{Icon, Kind, Pal, WindowButton};
 
 const ICUE_OFF: &str = "Don't change";
+const GITHUB_PAGE: &str = "https://github.com/planetpannett/flash-monitors";
 const LOGO: &[u8] = include_bytes!("../../logo.png");
 const DROPDOWN_W: f32 = 262.0;
 const ALL_LAUNCHERS: &str = "All games";
@@ -198,6 +200,10 @@ enum Action {
     CheckUpdate,
     InstallUpdate(update::Release),
     OpenUrl(String),
+    SetDnd(bool),
+    OpenLogFolder,
+    Backup,
+    Restore,
 }
 
 struct App {
@@ -239,6 +245,8 @@ struct App {
     /// Windows is set to light mode for apps (for the Auto theme)
     system_light: bool,
     last_theme_check: Instant,
+    /// result of the last back up / restore, shown under that card
+    backup_msg: Option<String>,
 }
 
 impl App {
@@ -284,6 +292,7 @@ impl App {
             update: Arc::new(Mutex::new(update::State::Idle)),
             system_light: windows_uses_light_theme(),
             last_theme_check: Instant::now(),
+            backup_msg: None,
         };
         // pick up artwork changed in Steam Art Manager since last time (quietly)
         if app.settings.steam_art_enabled() {
@@ -843,6 +852,19 @@ impl App {
                                 actions.push(Action::SetStartup(!on));
                             }
                         });
+                        theme::separator(ui, &pal);
+                        setting_row(
+                            ui,
+                            &pal,
+                            "Do Not Disturb while gaming",
+                            "Hides Windows notifications until the last game closes",
+                            |ui| {
+                                let on = self.settings.dnd_enabled();
+                                if theme::switch(ui, &pal, on).clicked() {
+                                    actions.push(Action::SetDnd(!on));
+                                }
+                            },
+                        );
                     });
                     ui.add_space(6.0);
 
@@ -878,7 +900,7 @@ impl App {
                             if let Some(k) = self.monitor_dropdown(ui, id, self.settings.game_monitor.as_deref()) {
                                 actions.push(Action::SetGameMonitor(k));
                             }
-                            if theme::button(ui, &pal, "Apply to all", None, Kind::Link, None, 34.0, true)
+                            if theme::button(ui, &pal, "Apply to all", Some(Icon::Copy), Kind::Soft, None, 30.0, true)
                                 .on_hover_text("Set every game in the list to this display")
                                 .clicked()
                             {
@@ -892,29 +914,6 @@ impl App {
                                 actions.push(Action::SetDesktopMonitor(k));
                             }
                         });
-                    });
-                    ui.add_space(6.0);
-
-                    // iCUE profiles (through Corsair's Stream Deck plugin)
-                    theme::section(ui, &pal, "iCUE LIGHTING");
-                    theme::card(&pal, 12.0).inner_margin(Margin::symmetric(16.0, 0.0)).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        let hint = if self.icue_ok { String::new() } else { format!(" – {}", self.icue_why) };
-                        let rows = [
-                            ("game", "iCUE game profile", "Switches to this while a game is running"),
-                            ("desktop", "iCUE desktop profile", "Switches back to this when the last game closes"),
-                        ];
-                        for (i, (which, title, sub)) in rows.into_iter().enumerate() {
-                            if i > 0 {
-                                theme::separator(ui, &pal);
-                            }
-                            let subtitle = format!("{}{}", if self.icue_ok { sub } else { "Not available" }, hint);
-                            setting_row(ui, &pal, title, &subtitle, |ui| {
-                                if let Some(choice) = self.icue_dropdown(ui, which) {
-                                    actions.push(Action::SetIcue(which, choice));
-                                }
-                            });
-                        }
                     });
                     ui.add_space(6.0);
 
@@ -959,6 +958,29 @@ impl App {
                                 }
                             },
                         );
+                    });
+                    ui.add_space(6.0);
+
+                    // iCUE profiles (through Corsair's Stream Deck plugin)
+                    theme::section(ui, &pal, "iCUE LIGHTING");
+                    theme::card(&pal, 12.0).inner_margin(Margin::symmetric(16.0, 0.0)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let hint = if self.icue_ok { String::new() } else { format!(" – {}", self.icue_why) };
+                        let rows = [
+                            ("game", "iCUE game profile", "Switches to this while a game is running"),
+                            ("desktop", "iCUE desktop profile", "Switches back to this when the last game closes"),
+                        ];
+                        for (i, (which, title, sub)) in rows.into_iter().enumerate() {
+                            if i > 0 {
+                                theme::separator(ui, &pal);
+                            }
+                            let subtitle = format!("{}{}", if self.icue_ok { sub } else { "Not available" }, hint);
+                            setting_row(ui, &pal, title, &subtitle, |ui| {
+                                if let Some(choice) = self.icue_dropdown(ui, which) {
+                                    actions.push(Action::SetIcue(which, choice));
+                                }
+                            });
+                        }
                     });
                     ui.add_space(6.0);
 
@@ -1059,22 +1081,34 @@ impl App {
                     });
                     ui.add_space(6.0);
 
-                    theme::section(ui, &pal, "TROUBLESHOOTING");
+                    theme::section(ui, &pal, "BACKUP & RESTORE");
                     theme::card(&pal, 12.0).inner_margin(Margin::symmetric(16.0, 0.0)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
+                        setting_row(ui, &pal, "Back up", "Saves your games, settings and icons to one .zip file", |ui| {
+                            if theme::button(ui, &pal, "Back up…", Some(Icon::Download), Kind::Outline, None, 34.0, true)
+                                .clicked()
+                            {
+                                actions.push(Action::Backup);
+                            }
+                        });
+                        theme::separator(ui, &pal);
                         setting_row(
                             ui,
                             &pal,
-                            "Crash log",
-                            "Saves FlashMonitors-crash.log next to the app to help track down problems",
+                            "Restore",
+                            "Loads a backup .zip – replaces your current games and settings",
                             |ui| {
-                                let on = self.settings.crash_log_enabled();
-                                if theme::switch(ui, &pal, on).clicked() {
-                                    actions.push(Action::SetCrashLog(!on));
+                                if theme::button(ui, &pal, "Restore…", Some(Icon::Upload), Kind::Outline, None, 34.0, true)
+                                    .clicked()
+                                {
+                                    actions.push(Action::Restore);
                                 }
                             },
                         );
                     });
+                    if let Some(m) = &self.backup_msg {
+                        ui.label(RichText::new(m).font(theme::font(11.5)).color(pal.link));
+                    }
                     ui.add_space(6.0);
 
                     theme::section(ui, &pal, "UPDATES");
@@ -1128,6 +1162,75 @@ impl App {
                                     actions.push(Action::CheckUpdate);
                                 }
                             }
+                        });
+                    });
+                    ui.add_space(6.0);
+
+                    theme::section(ui, &pal, "TROUBLESHOOTING");
+                    theme::card(&pal, 12.0).inner_margin(Margin::symmetric(16.0, 0.0)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        setting_row(
+                            ui,
+                            &pal,
+                            "Crash log",
+                            "Saves FlashMonitors-crash.log next to the app to help track down problems",
+                            |ui| {
+                                let on = self.settings.crash_log_enabled();
+                                if theme::switch(ui, &pal, on).clicked() {
+                                    actions.push(Action::SetCrashLog(!on));
+                                }
+                                if on {
+                                    ui.add_space(4.0);
+                                    if theme::button(
+                                        ui,
+                                        &pal,
+                                        "Open file location",
+                                        Some(Icon::Folder),
+                                        Kind::Soft,
+                                        None,
+                                        30.0,
+                                        true,
+                                    )
+                                    .on_hover_text("Show FlashMonitors-crash.log in File Explorer")
+                                    .clicked()
+                                    {
+                                        actions.push(Action::OpenLogFolder);
+                                    }
+                                }
+                            },
+                        );
+                    });
+                    ui.add_space(6.0);
+
+                    theme::section(ui, &pal, "ABOUT");
+                    theme::card(&pal, 12.0).inner_margin(Margin::symmetric(16.0, 14.0)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 12.0;
+                            if let Some((_, tex)) = &self.logo_tex {
+                                ui.add(egui::Image::new((tex.id(), vec2(40.0, 40.0))));
+                            }
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                ui.label(RichText::new("Flash Monitors").font(theme::bold(14.5)).color(pal.text));
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Version {} · Plays fullscreen games on any monitor",
+                                        update::VERSION
+                                    ))
+                                    .font(theme::font(11.5))
+                                    .color(pal.muted),
+                                );
+                                ui.label(RichText::new(GITHUB_PAGE.trim_start_matches("https://")).font(theme::font(11.5)).color(pal.muted));
+                            });
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if theme::button(ui, &pal, "View on GitHub", Some(Icon::External), Kind::Outline, None, 34.0, true)
+                                    .on_hover_text(GITHUB_PAGE)
+                                    .clicked()
+                                {
+                                    actions.push(Action::OpenUrl(GITHUB_PAGE.to_string()));
+                                }
+                            });
                         });
                     });
                 },
@@ -1394,6 +1497,63 @@ impl App {
             Action::OpenUrl(url) => {
                 if url.starts_with("https://") {
                     let _ = std::process::Command::new("explorer").arg(url).spawn();
+                }
+            }
+            Action::SetDnd(on) => self.update_settings(|s| s.dnd_while_gaming = Some(on)),
+            Action::OpenLogFolder => {
+                let path = crate::log::full_path();
+                let _ = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
+            }
+            Action::Backup => {
+                let file = rfd::FileDialog::new()
+                    .set_title("Back up Flash Monitors")
+                    .set_file_name(backup::default_name())
+                    .add_filter("Flash Monitors backup", &["zip"])
+                    .save_file();
+                if let Some(path) = file {
+                    self.backup_msg = Some(match backup::create(&path) {
+                        Ok(n) => format!("Backed up {n} game(s) to {}", path.display()),
+                        Err(e) => format!("Couldn't back up: {e}"),
+                    });
+                }
+            }
+            Action::Restore => {
+                let file = rfd::FileDialog::new()
+                    .set_title("Restore Flash Monitors from a backup")
+                    .add_filter("Flash Monitors backup", &["zip"])
+                    .pick_file();
+                if let Some(path) = file {
+                    match backup::read(&path) {
+                        Err(e) => self.backup_msg = Some(format!("Couldn't restore: {e}")),
+                        Ok(c) => {
+                            let ok = rfd::MessageDialog::new()
+                                .set_title("Restore Flash Monitors")
+                                .set_description(format!(
+                                    "Replace your current games and settings with this backup?\n\nThe backup has {} game(s). This can't be undone.",
+                                    c.settings.games.len()
+                                ))
+                                .set_buttons(rfd::MessageButtons::YesNo)
+                                .set_level(rfd::MessageLevel::Warning)
+                                .show();
+                            if ok == rfd::MessageDialogResult::Yes {
+                                match backup::restore(&c) {
+                                    Ok(()) => {
+                                        self.settings = settings::load();
+                                        self.mtime = settings::mtime();
+                                        self.icons.clear();
+                                        system::set_startup_entry(self.settings.startup);
+                                        self.sync_theme(ctx);
+                                        self.backup_msg = Some(format!(
+                                            "Restored {} game(s) from {}",
+                                            self.settings.games.len(),
+                                            path.display()
+                                        ));
+                                    }
+                                    Err(e) => self.backup_msg = Some(format!("Couldn't restore: {e}")),
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Action::OpenSteamKeyPage => {

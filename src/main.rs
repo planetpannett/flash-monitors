@@ -10,7 +10,9 @@
 
 mod audio;
 mod background;
+mod backup;
 mod displays;
+mod dnd;
 mod icons;
 mod icue;
 mod launch;

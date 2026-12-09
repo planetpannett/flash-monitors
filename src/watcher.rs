@@ -6,6 +6,7 @@
 //! settings window is a separate program; settings.json is reloaded whenever it changes.
 use crate::audio;
 use crate::displays;
+use crate::dnd;
 use crate::icue::Switcher;
 use crate::log::trace;
 use crate::paths;
@@ -186,6 +187,8 @@ struct State {
     sound: mpsc::Sender<SoundReq>,
     mtime: Option<std::time::SystemTime>,
     paths: PathCache,
+    /// Do Not Disturb was switched on for the games: what to put back when they close
+    dnd_before: Option<u32>,
 }
 
 impl State {
@@ -243,6 +246,21 @@ impl State {
         }
     }
 
+    /// First game started: Do Not Disturb on, if switched on in Settings.
+    fn begin_dnd(&mut self) {
+        let on = self.settings.read().map(|s| s.dnd_enabled()).unwrap_or(false);
+        if on && self.dnd_before.is_none() {
+            self.dnd_before = dnd::begin();
+        }
+    }
+
+    /// Last game closed (or Flash Monitors is stopping): put Do Not Disturb back.
+    fn end_dnd(&mut self) {
+        if let Some(before) = self.dnd_before.take() {
+            dnd::end(before);
+        }
+    }
+
     fn desktop_monitor(&self) -> Option<String> {
         self.settings.read().ok().and_then(|s| s.default_monitor.clone())
     }
@@ -279,6 +297,8 @@ impl State {
             step("switching the iCUE profile");
             self.switcher.switch("game");
             self.game_audio();
+            step("switching on do not disturb");
+            self.begin_dnd();
         }
         step("updating the status");
         self.publish_status();
@@ -304,6 +324,7 @@ impl State {
             self.switcher.switch("desktop");
             self.restore_desktop();
             self.desktop_audio();
+            self.end_dnd();
         }
         self.publish_status();
     }
@@ -376,6 +397,7 @@ pub fn spawn(settings: Arc<RwLock<Settings>>, switcher: Switcher, stop: Arc<Atom
                 sound: spawn_sound(),
                 mtime: settings::mtime(),
                 paths: PathCache::default(),
+                dnd_before: None,
             };
             // processes already running when we start are not "new"
             let mut known: HashSet<u32> = procs::snapshot().iter().map(|p| p.pid).collect();
@@ -415,6 +437,7 @@ pub fn spawn(settings: Arc<RwLock<Settings>>, switcher: Switcher, stop: Arc<Atom
                 }
                 thread::sleep(POLL);
             }
+            st.end_dnd(); // don't leave notifications off if Flash Monitors closes mid-game
         })
         .expect("couldn't start the game watcher")
 }

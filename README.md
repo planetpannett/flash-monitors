@@ -41,7 +41,7 @@ Once installed, **Settings → Updates → Check now** finds and installs newer 
 
 ## Setup wizard (.exe) – recommended
 
-Run `build-installer.bat` to build `dist\FlashMonitors-Setup-1.0.1.exe`. It only needs Rust: the
+Run `build-installer.bat` to build `dist\FlashMonitors-Setup-1.0.2.exe`. It only needs Rust: the
 setup is Flash Monitors' own program (`FlashMonitorsSetup.exe`, same look as the app) with
 FlashMonitors.exe packed inside it, so it's one file to share.
 
@@ -69,12 +69,12 @@ While installing it:
 Uninstalling from Apps & features opens the same-style window, with "Also remove my games and
 settings" (off by default, so a reinstall picks them up again).
 
-For scripted updates: `FlashMonitors-Setup-1.0.1.exe --silent` updates with the same folder and
+For scripted updates: `FlashMonitors-Setup-1.0.2.exe --silent` updates with the same folder and
 choices, no window. `uninstall.exe --uninstall --silent` removes it and keeps settings.
 
 ## Installer (.msi)
 
-Run `build-msi.bat` to build `dist\FlashMonitors-1.0.1.msi`. It needs Rust and the .NET SDK
+Run `build-msi.bat` to build `dist\FlashMonitors-1.0.2.msi`. It needs Rust and the .NET SDK
 (https://dotnet.microsoft.com/download); a private copy of the WiX Toolset is installed into
 `.wix-tools` the first time. The installer is a small wizard (Welcome → Install folder → Install → Finish, with
 "Launch Flash Monitors" ticked) and installs for your Windows user only, so there's no admin
