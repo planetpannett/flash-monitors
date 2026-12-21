@@ -25,15 +25,39 @@ use egui::{
 };
 use icon_store::IconStore;
 use scan::{ScanAction, ScanState};
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use theme::{Icon, Kind, Pal, WindowButton};
 
 const ICUE_OFF: &str = "Don't change";
+
+/// Look for installed games that aren't in the list or hidden yet (in the background, a few
+/// seconds after the window opens). Sends their folder keys.
+fn start_new_games_check(ctx: &egui::Context) -> std::sync::mpsc::Receiver<Vec<String>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let ctx = ctx.clone();
+    let _ = std::thread::Builder::new().name("NewGames".into()).spawn(move || {
+        std::thread::sleep(Duration::from_secs(4));
+        let found = std::panic::catch_unwind(|| crate::scanner::scan_all(&|_: &str| {})).unwrap_or_default();
+        let s = settings::load();
+        let keys: Vec<String> = found
+            .iter()
+            .filter(|g| !scan::is_already_added(&s, &g.exe, &g.folder))
+            .map(scan::key)
+            .filter(|k| !s.hidden_games.contains(k))
+            .collect();
+        trace(&format!("new games check: {} found, {} not added yet", found.len(), keys.len()));
+        let _ = tx.send(keys);
+        ctx.request_repaint();
+    });
+    rx
+}
 const GITHUB_PAGE: &str = "https://github.com/planetpannett/flash-monitors";
 const LOGO: &[u8] = include_bytes!("../../logo.png");
 const DROPDOWN_W: f32 = 262.0;
 const ALL_LAUNCHERS: &str = "All games";
+const NOT_INSTALLED: &str = "Not installed";
 
 /// The game list views: (settings value, label, icon), smallest first.
 const THEMES: [(&str, &str); 3] = [("auto", "Auto"), ("light", "Light"), ("dark", "Dark")];
@@ -202,6 +226,10 @@ enum Action {
     OpenUrl(String),
     SetRefresh(String, u32),
     SetDnd(bool),
+    SetCheckNewGames(bool),
+    ReviewNewGames,
+    DismissNewGames,
+    RemoveMissingGames,
     OpenLogFolder,
     Backup,
     Restore,
@@ -252,6 +280,13 @@ struct App {
     refresh_rates: std::collections::HashMap<String, Vec<u32>>,
     /// when a refresh rate was last changed (to ignore stray picks while screens re-sync)
     last_refresh_change: Option<Instant>,
+    /// games in the list whose .exe is gone (by path), re-checked every few seconds
+    missing_games: HashSet<String>,
+    last_missing_check: Option<Instant>,
+    /// background look for newly installed games, started when the window opens
+    new_games_rx: Option<std::sync::mpsc::Receiver<Vec<String>>>,
+    /// newly installed games found (folder keys), shown as a banner on the Games tab
+    new_games: Vec<String>,
 }
 
 impl App {
@@ -300,7 +335,15 @@ impl App {
             backup_msg: None,
             refresh_rates: std::collections::HashMap::new(),
             last_refresh_change: None,
+            missing_games: HashSet::new(),
+            last_missing_check: None,
+            new_games_rx: None,
+            new_games: Vec::new(),
         };
+        let mut app = app;
+        if app.settings.new_games_check_enabled() {
+            app.new_games_rx = Some(start_new_games_check(ctx));
+        }
         // pick up artwork changed in Steam Art Manager since last time (quietly)
         if app.settings.steam_art_enabled() {
             let ctx = ctx.clone();
@@ -312,6 +355,14 @@ impl App {
     // ------------------------------------------------------------------ background checks
 
     fn tick(&mut self) {
+        // the startup look for newly installed games has finished
+        if let Some(rx) = &self.new_games_rx {
+            if let Ok(keys) = rx.try_recv() {
+                self.new_games_rx = None;
+                let seen: HashSet<&String> = self.settings.seen_new_games.iter().collect();
+                self.new_games = keys.into_iter().filter(|k| !seen.contains(k)).collect();
+            }
+        }
         // settings changed by the other process
         if self.last_settings_check.elapsed() >= Duration::from_secs(1) {
             self.last_settings_check = Instant::now();
@@ -551,6 +602,63 @@ impl App {
 
     fn games_page(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
         let pal = self.pal;
+        // games whose .exe is gone (uninstalled, or on a drive that isn't plugged in)
+        if self.last_missing_check.map(|t| t.elapsed() >= Duration::from_secs(5)).unwrap_or(true) {
+            self.last_missing_check = Some(Instant::now());
+            self.missing_games = self
+                .settings
+                .games
+                .iter()
+                .filter(|g| !g.path.is_empty() && !std::path::Path::new(&g.path).is_file())
+                .map(|g| g.path.clone())
+                .collect();
+        }
+        let n_missing = self.missing_games.len();
+        // "N new games found" from the check when the window opened
+        if !self.new_games.is_empty() {
+            let n = self.new_games.len();
+            egui::Frame::none().inner_margin(Margin { left: SIDE, right: SIDE, top: 0.0, bottom: 8.0 }).show(
+                ui,
+                |ui| {
+                    egui::Frame::none()
+                        .fill(pal.link.gamma_multiply(0.12))
+                        .rounding(10.0)
+                        .inner_margin(Margin::symmetric(14.0, 8.0))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.set_height(32.0);
+                                let text = if n == 1 {
+                                    "1 new game found in your launchers".to_string()
+                                } else {
+                                    format!("{n} new games found in your launchers")
+                                };
+                                ui.label(RichText::new(text).font(theme::bold(13.0)).color(pal.text));
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if theme::button(ui, &pal, "Dismiss", None, Kind::Plain, None, 30.0, true).clicked()
+                                    {
+                                        actions.push(Action::DismissNewGames);
+                                    }
+                                    if theme::button(
+                                        ui,
+                                        &pal,
+                                        "Review",
+                                        Some(Icon::Search),
+                                        Kind::Accent,
+                                        None,
+                                        30.0,
+                                        true,
+                                    )
+                                    .clicked()
+                                    {
+                                        actions.push(Action::ReviewNewGames);
+                                    }
+                                });
+                            });
+                        });
+                },
+            );
+        }
         let by_name = self.settings.sort_by_name();
         let mut games = self.settings.games.clone();
         let total = games.len();
@@ -590,6 +698,24 @@ impl App {
                             .font(theme::font(12.0))
                             .color(pal.muted),
                     );
+                }
+                if n_missing > 0 {
+                    ui.add_space(4.0);
+                    if theme::button(
+                        ui,
+                        &pal,
+                        &format!("Remove missing ({n_missing})"),
+                        Some(Icon::Cross),
+                        Kind::Soft,
+                        None,
+                        30.0,
+                        true,
+                    )
+                    .on_hover_text("Remove games that aren't installed any more")
+                    .clicked()
+                    {
+                        actions.push(Action::RemoveMissingGames);
+                    }
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(SIDE);
@@ -737,10 +863,13 @@ impl App {
                 theme::game_icon(ui, &pal, tex.as_ref(), &g.name, st.icon);
                 let right_w = st.dropdown_w + st.remove + st.gap * 2.0;
                 let text_w = (ui.available_width() - right_w).max(80.0);
+                let missing = self.missing_games.contains(&g.path);
                 let sub = match g.source.as_deref().filter(|s| !s.is_empty()) {
                     Some(src) => format!("{src}  ·  {}", g.process_name),
                     None => g.process_name.clone(),
                 };
+                let (sub, sub_colour) =
+                    if missing { (format!("{NOT_INSTALLED}  ·  {sub}"), pal.danger_text) } else { (sub, pal.muted) };
                 if st.one_line {
                     // name and launcher on one line
                     ui.allocate_ui_with_layout(vec2(text_w, st.remove), Layout::left_to_right(Align::Center), |ui| {
@@ -749,11 +878,20 @@ impl App {
                         self.name_widget(ui, g, actions, st.name, name_w, false);
                         let rest = ui.available_width();
                         if rest > 40.0 {
-                            let src =
-                                g.source.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| g.process_name.clone());
+                            let (src, colour) = if missing {
+                                (NOT_INSTALLED.to_string(), pal.danger_text)
+                            } else {
+                                (
+                                    g.source
+                                        .clone()
+                                        .filter(|s| !s.is_empty())
+                                        .unwrap_or_else(|| g.process_name.clone()),
+                                    pal.muted,
+                                )
+                            };
                             let src = theme::fit_text(ui, &src, &theme::font(st.sub), rest);
                             ui.add(
-                                egui::Label::new(RichText::new(src).font(theme::font(st.sub)).color(pal.muted))
+                                egui::Label::new(RichText::new(src).font(theme::font(st.sub)).color(colour))
                                     .selectable(false),
                             );
                         }
@@ -767,7 +905,7 @@ impl App {
                         });
                         let sub = theme::fit_text(ui, &sub, &theme::font(st.sub), text_w);
                         ui.add(
-                            egui::Label::new(RichText::new(sub).font(theme::font(st.sub)).color(pal.muted))
+                            egui::Label::new(RichText::new(sub).font(theme::font(st.sub)).color(sub_colour))
                                 .selectable(false),
                         );
                     });
@@ -823,10 +961,17 @@ impl App {
                             });
                             ui.add_space(2.0);
                             self.name_widget(ui, g, actions, 13.5, inner, false);
-                            let src = g.source.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| MANUAL.to_string());
+                            let (src, colour) = if self.missing_games.contains(&g.path) {
+                                (NOT_INSTALLED.to_string(), pal.danger_text)
+                            } else {
+                                (
+                                    g.source.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| MANUAL.to_string()),
+                                    pal.muted,
+                                )
+                            };
                             let src = theme::fit_text(ui, &src, &theme::font(11.0), inner);
                             ui.add(
-                                egui::Label::new(RichText::new(src).font(theme::font(11.0)).color(pal.muted))
+                                egui::Label::new(RichText::new(src).font(theme::font(11.0)).color(colour))
                                     .selectable(false),
                             );
                             let id = Id::new(("game-monitor", &g.path));
@@ -869,6 +1014,19 @@ impl App {
                                 let on = self.settings.dnd_enabled();
                                 if theme::switch(ui, &pal, on).clicked() {
                                     actions.push(Action::SetDnd(!on));
+                                }
+                            },
+                        );
+                        theme::separator(ui, &pal);
+                        setting_row(
+                            ui,
+                            &pal,
+                            "Look for new games",
+                            "Checks your launchers for newly installed games when Flash Monitors opens",
+                            |ui| {
+                                let on = self.settings.new_games_check_enabled();
+                                if theme::switch(ui, &pal, on).clicked() {
+                                    actions.push(Action::SetCheckNewGames(!on));
                                 }
                             },
                         );
@@ -1382,6 +1540,21 @@ impl App {
         }
     }
 
+    /// The new-games banner was answered: don't offer these games again.
+    fn mark_new_games_seen(&mut self) {
+        let keys = std::mem::take(&mut self.new_games);
+        if keys.is_empty() {
+            return;
+        }
+        self.update_settings(|s| {
+            for k in keys {
+                if !s.seen_new_games.contains(&k) {
+                    s.seen_new_games.push(k);
+                }
+            }
+        });
+    }
+
     fn apply(&mut self, action: Action, ctx: &egui::Context) {
         match action {
             Action::SetTab(t) => self.tab = t,
@@ -1528,6 +1701,39 @@ impl App {
                 }
             }
             Action::SetDnd(on) => self.update_settings(|s| s.dnd_while_gaming = Some(on)),
+            Action::SetCheckNewGames(on) => self.update_settings(|s| s.check_new_games = Some(on)),
+            Action::ReviewNewGames => {
+                self.mark_new_games_seen();
+                self.modal = Some(Modal::Scan(ScanState::start(ctx)));
+            }
+            Action::DismissNewGames => self.mark_new_games_seen(),
+            Action::RemoveMissingGames => {
+                let missing: Vec<Game> =
+                    self.settings.games.iter().filter(|g| self.missing_games.contains(&g.path)).cloned().collect();
+                if missing.is_empty() {
+                    return;
+                }
+                let mut names: Vec<String> = missing.iter().take(12).map(|g| format!("•  {}", g.name)).collect();
+                if missing.len() > 12 {
+                    names.push(format!("…and {} more", missing.len() - 12));
+                }
+                let ok = rfd::MessageDialog::new()
+                    .set_title("Remove missing games")
+                    .set_description(format!(
+                        "Remove {} game(s) that aren't installed any more?\n\n{}\n\nIf a drive is just unplugged, choose No.",
+                        missing.len(),
+                        names.join("\n")
+                    ))
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .set_level(rfd::MessageLevel::Warning)
+                    .show();
+                if ok == rfd::MessageDialogResult::Yes {
+                    let paths: HashSet<String> = missing.into_iter().map(|g| g.path).collect();
+                    trace(&format!("removing {} missing game(s)", paths.len()));
+                    self.update_settings(|s| s.games.retain(|g| !paths.contains(&g.path)));
+                    self.last_missing_check = None;
+                }
+            }
             Action::OpenLogFolder => {
                 use std::os::windows::process::CommandExt;
                 let path = crate::log::full_path();
