@@ -1,4 +1,5 @@
-//! Find installed games from Steam, Epic Games, GOG, EA app, Ubisoft Connect, Battle.net and Xbox.
+//! Find installed games from Steam, Epic Games (old and new launcher), GOG, EA app, Ubisoft Connect,
+//! Battle.net, Xbox, Rockstar Games Launcher, Amazon Games and Heroic / Legendary.
 //!
 //! Where the launcher doesn't record the game's executable, `guess_exe()` picks the most
 //! likely one from the install folder. Games added from a scan are also matched by folder,
@@ -289,7 +290,98 @@ fn scan_steam() -> Vec<Candidate> {
     games
 }
 
+/// A tidy folder path, or "" if there is none (normpath would turn "" into ".").
+fn ndir(path: &str) -> String {
+    if path.trim().is_empty() {
+        String::new()
+    } else {
+        paths::normpath(path.trim())
+    }
+}
+
+fn env_dir(var: &str) -> Option<PathBuf> {
+    std::env::var(var).ok().filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+/// A JSON file as a value (None if missing or not JSON).
+fn read_json(path: &Path) -> Option<serde_json::Value> {
+    let bytes = std::fs::read(path).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
+}
+
 fn scan_epic() -> Vec<Candidate> {
+    let mut games = scan_epic_legacy();
+    games.extend(scan_epic_new());
+    games
+}
+
+/// Epic's new launcher (eglv2): installed games are in installations.jsonl, a log where the last
+/// line for each installation id is its current state. Names come from the launcher's catalog
+/// cache, or the folder name if that's missing.
+fn scan_epic_new() -> Vec<Candidate> {
+    let mut games = Vec::new();
+    let Some(root) = env_dir("LOCALAPPDATA").map(|d| d.join("com.epicgames.eglv2")) else { return games };
+    let Ok(text) = std::fs::read_to_string(root.join("installations.jsonl")) else { return games };
+
+    // catalog item id -> (title, is a game?)
+    let mut catalog: HashMap<String, (String, Option<bool>)> = HashMap::new();
+    if let Some(items) =
+        read_json(&root.join("cache").join("prod").join("catalog-cache.json")).and_then(|v| v.get("items").cloned())
+    {
+        if let Some(map) = items.as_object() {
+            for (id, entry) in map {
+                let Some(item) = entry.get("item") else { continue };
+                let title = item.get("title").and_then(|t| t.as_str()).unwrap_or("").to_string();
+                let is_game = item.get("categories").and_then(|c| c.as_array()).filter(|c| !c.is_empty()).map(|c| {
+                    c.iter().any(|x| x.get("path").and_then(|p| p.as_str()).map(|p| p == "games").unwrap_or(false))
+                });
+                catalog.insert(id.clone(), (title, is_game));
+            }
+        }
+    }
+
+    let mut latest: HashMap<String, serde_json::Value> = HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim().trim_start_matches('\u{feff}');
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        let Some(id) = v.get("installationId").and_then(|i| i.as_str()).filter(|i| !i.is_empty()) else { continue };
+        if !latest.contains_key(id) {
+            order.push(id.to_string());
+        }
+        latest.insert(id.to_string(), v);
+    }
+
+    for id in order {
+        let Some(v) = latest.get(&id) else { continue };
+        let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        if !s("parentInstallationId").is_empty() {
+            continue; // DLC / add-on installed with a game
+        }
+        let (dir, item) = (s("dir"), s("itemId"));
+        if dir.is_empty() || item.is_empty() {
+            continue;
+        }
+        let (title, is_game) = catalog.get(&item).cloned().unwrap_or_default();
+        if is_game == Some(false) {
+            continue; // Unreal Engine, tools, etc.
+        }
+        let folder = ndir(&dir);
+        if !is_dir(&folder) {
+            continue;
+        }
+        let name = if title.trim().is_empty() { base_name(&folder) } else { title };
+        games.push(Candidate { name, folder, exe: None, hint: None, source: "Epic Games", steam_appid: None });
+    }
+    games
+}
+
+/// Epic's original launcher: one .item manifest per game.
+fn scan_epic_legacy() -> Vec<Candidate> {
     let mut games = Vec::new();
     let program_data = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into());
     let manifests = PathBuf::from(program_data).join("Epic").join("EpicGamesLauncher").join("Data").join("Manifests");
@@ -410,6 +502,152 @@ fn scan_ubisoft(entries: &[HashMap<String, String>]) -> Vec<Candidate> {
     games
 }
 
+/// Rockstar Games Launcher: its games are in "Installed apps" (uninstalled through the launcher)
+/// and under Rockstar's own registry key.
+fn scan_rockstar(entries: &[HashMap<String, String>]) -> Vec<Candidate> {
+    let mut games = Vec::new();
+    let skip = |name: &str| {
+        let n = name.to_lowercase();
+        n.is_empty() || n.starts_with("rockstar games") || n.contains("social club") || n == "launcher"
+    };
+    for v in entries {
+        let publisher = v.get("Publisher").map(|s| s.to_lowercase()).unwrap_or_default();
+        let u = v.get("UninstallString").map(|s| s.to_lowercase()).unwrap_or_default();
+        if !publisher.contains("rockstar") || !u.contains("launcher") || !u.contains("-uninstall=") {
+            continue;
+        }
+        let name = v.get("DisplayName").cloned().unwrap_or_default();
+        if skip(&name) {
+            continue;
+        }
+        let folder = ndir(v.get("InstallLocation").map(|s| s.trim().trim_matches('"')).unwrap_or(""));
+        if !is_dir(&folder) {
+            continue;
+        }
+        games.push(Candidate {
+            name,
+            folder,
+            exe: None,
+            hint: icon_exe(v.get("DisplayIcon")),
+            source: "Rockstar Games",
+            steam_appid: None,
+        });
+    }
+    let root = "SOFTWARE\\Rockstar Games";
+    for sub in reg_subkeys(Machine, root, KEY_WOW64_32KEY) {
+        if skip(&sub) {
+            continue;
+        }
+        let vals = reg_values(Machine, &format!("{root}\\{sub}"), KEY_WOW64_32KEY);
+        let Some(dir) = vals.get("InstallFolder").filter(|d| !d.is_empty()) else { continue };
+        let folder = ndir(dir.trim().trim_matches('"'));
+        if is_dir(&folder) {
+            games.push(Candidate {
+                name: sub.clone(),
+                folder,
+                exe: None,
+                hint: None,
+                source: "Rockstar Games",
+                steam_appid: None,
+            });
+        }
+    }
+    games
+}
+
+/// Amazon Games: each game has an "Installed apps" entry removed by Amazon Game Remover.
+fn scan_amazon(entries: &[HashMap<String, String>]) -> Vec<Candidate> {
+    let mut games = Vec::new();
+    for v in entries {
+        let u = v.get("UninstallString").map(|s| s.to_lowercase()).unwrap_or_default();
+        if !u.contains("amazon game remover") {
+            continue;
+        }
+        let folder = ndir(v.get("InstallLocation").map(|s| s.trim().trim_matches('"')).unwrap_or(""));
+        if !is_dir(&folder) {
+            continue;
+        }
+        let name = v.get("DisplayName").filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| base_name(&folder));
+        games.push(Candidate {
+            name,
+            folder,
+            exe: None,
+            hint: icon_exe(v.get("DisplayIcon")),
+            source: "Amazon Games",
+            steam_appid: None,
+        });
+    }
+    games
+}
+
+/// Heroic Games Launcher (Epic games through Legendary, and GOG games), plus Legendary on its own.
+fn scan_heroic() -> Vec<Candidate> {
+    let mut games = Vec::new();
+    let mut legendary_files = Vec::new();
+    if let Some(appdata) = env_dir("APPDATA") {
+        legendary_files.push(appdata.join("heroic").join("legendaryConfig").join("legendary").join("installed.json"));
+    }
+    if let Some(home) = env_dir("USERPROFILE") {
+        legendary_files.push(home.join(".config").join("legendary").join("installed.json"));
+    }
+    for file in legendary_files {
+        let Some(map) = read_json(&file).and_then(|v| v.as_object().cloned()) else { continue };
+        for (_, g) in map {
+            if g.get("is_dlc").and_then(|d| d.as_bool()).unwrap_or(false) {
+                continue;
+            }
+            let platform = g.get("platform").and_then(|p| p.as_str()).unwrap_or("Windows").to_lowercase();
+            if !platform.is_empty() && platform != "windows" && platform != "win32" {
+                continue;
+            }
+            let folder = ndir(g.get("install_path").and_then(|p| p.as_str()).unwrap_or(""));
+            if !is_dir(&folder) {
+                continue;
+            }
+            let exe = g
+                .get("executable")
+                .and_then(|e| e.as_str())
+                .filter(|e| !e.is_empty())
+                .map(|e| join(&folder, e))
+                .filter(|p| is_file(p));
+            let name = g
+                .get("title")
+                .and_then(|t| t.as_str())
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| base_name(&folder));
+            games.push(Candidate { name, folder, exe, hint: None, source: "Heroic", steam_appid: None });
+        }
+    }
+    if let Some(appdata) = env_dir("APPDATA") {
+        let file = appdata.join("heroic").join("gog_store").join("installed.json");
+        if let Some(list) = read_json(&file).and_then(|v| v.get("installed").and_then(|i| i.as_array()).cloned()) {
+            for g in list {
+                if g.get("is_dlc").and_then(|d| d.as_bool()).unwrap_or(false) {
+                    continue;
+                }
+                let platform = g.get("platform").and_then(|p| p.as_str()).unwrap_or("windows").to_lowercase();
+                if platform != "windows" {
+                    continue;
+                }
+                let folder = ndir(g.get("install_path").and_then(|p| p.as_str()).unwrap_or(""));
+                if !is_dir(&folder) {
+                    continue;
+                }
+                games.push(Candidate {
+                    name: base_name(&folder),
+                    folder,
+                    exe: None,
+                    hint: None,
+                    source: "Heroic",
+                    steam_appid: None,
+                });
+            }
+        }
+    }
+    games
+}
+
 fn scan_battlenet(entries: &[HashMap<String, String>]) -> Vec<Candidate> {
     let mut games = Vec::new();
     for v in entries {
@@ -492,6 +730,9 @@ pub fn scan_all(progress: &dyn Fn(&str)) -> Vec<Found> {
         Box::new(|| scan_ubisoft(&entries)),
         Box::new(|| scan_battlenet(&entries)),
         Box::new(scan_xbox),
+        Box::new(|| scan_rockstar(&entries)),
+        Box::new(|| scan_amazon(&entries)),
+        Box::new(scan_heroic),
     ];
     let mut found = Vec::new();
     let mut seen = HashSet::new();

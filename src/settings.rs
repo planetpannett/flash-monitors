@@ -111,6 +111,12 @@ pub struct Settings {
     /// Turn on Windows' Do Not Disturb while a game is running (off unless switched on).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dnd_while_gaming: Option<bool>,
+    /// Look for newly installed games when the window opens (on unless switched off).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_new_games: Option<bool>,
+    /// New games already offered and dismissed (folder keys), so they aren't offered again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seen_new_games: Vec<String>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -173,6 +179,10 @@ impl Settings {
 
     pub fn dnd_enabled(&self) -> bool {
         self.dnd_while_gaming.unwrap_or(false)
+    }
+
+    pub fn new_games_check_enabled(&self) -> bool {
+        self.check_new_games.unwrap_or(true)
     }
 
     pub fn profile(&self, which: &str) -> Option<&Profile> {

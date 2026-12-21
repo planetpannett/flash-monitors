@@ -1,3 +1,11 @@
+## Flash Monitors 1.0.3
+
+ - New: Scan finds games from Epic's new launcher (com.epicgames.eglv2) as well as the old one
+ - New: Scan finds games from the Rockstar Games Launcher, Amazon Games and Heroic / Legendary
+ - New: games that aren't installed any more say "Not installed" on the Games tab, and "Remove missing" clears them out (it asks first)
+ - New: when the window opens, Flash Monitors looks for newly installed games and shows "N new games found" with Review / Dismiss
+ - New: Settings → General → Look for new games (on by default)
+
 ## Flash Monitors 1.0.2
 
  - New: Settings → General → Do Not Disturb while gaming – hides Windows notifications while a game runs and puts them back when the last game closes (if Do Not Disturb was already on, it's left alone)

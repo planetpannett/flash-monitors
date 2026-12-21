@@ -45,7 +45,7 @@ Once installed, **Settings → Updates → Check now** finds and installs newer 
 
 ## Setup wizard (.exe) – recommended
 
-Run `build-installer.bat` to build `dist\FlashMonitors-Setup-1.0.2.exe`. It only needs Rust: the
+Run `build-installer.bat` to build `dist\FlashMonitors-Setup-1.0.3.exe`. It only needs Rust: the
 setup is Flash Monitors' own program (`FlashMonitorsSetup.exe`, same look as the app) with
 FlashMonitors.exe packed inside it, so it's one file to share.
 
@@ -73,12 +73,12 @@ While installing it:
 Uninstalling from Apps & features opens the same-style window, with "Also remove my games and
 settings" (off by default, so a reinstall picks them up again).
 
-For scripted updates: `FlashMonitors-Setup-1.0.2.exe --silent` updates with the same folder and
+For scripted updates: `FlashMonitors-Setup-1.0.3.exe --silent` updates with the same folder and
 choices, no window. `uninstall.exe --uninstall --silent` removes it and keeps settings.
 
 ## Installer (.msi)
 
-Run `build-msi.bat` to build `dist\FlashMonitors-1.0.2.msi`. It needs Rust and the .NET SDK
+Run `build-msi.bat` to build `dist\FlashMonitors-1.0.3.msi`. It needs Rust and the .NET SDK
 (https://dotnet.microsoft.com/download); a private copy of the WiX Toolset is installed into
 `.wix-tools` the first time. The installer is a small wizard (Welcome → Install folder → Install → Finish, with
 "Launch Flash Monitors" ticked) and installs for your Windows user only, so there's no admin
@@ -106,12 +106,17 @@ settings go to `%APPDATA%\FlashMonitors` instead.
   Minimise, maximise and close are in the top-right corner; resize from any edge.
 * **Games** tab: Compact / Standard / Large / Tiles view (buttons next to Sort by); filter by launcher (All games, a launcher, or Added manually), sort by Name or Date added (newest
   first); each game's monitor, rename (pencil, or double-click the name), remove (✕).
-  The tab shows how many games you have.
-* **Scan for games**, **Monitors** and **Add game** are at the right of the tab row.
+  The tab shows how many games you have. Games that aren't installed any more say
+  **Not installed**, and **Remove missing** clears them out (it asks first).
+* When the window opens, Flash Monitors quietly looks for newly installed games and shows
+  "N new games found" – **Review** opens the scan, **Dismiss** hides them until something new turns up.
+* **Scan for games**, **Monitors** and **Add game** are at the right of the tab row. Scan finds games
+  from Steam, Epic Games (old and new launcher), GOG, EA app, Ubisoft Connect, Battle.net, Xbox,
+  Rockstar Games Launcher, Amazon Games and Heroic / Legendary.
 * **Monitors**: the display layout – click a display to make it primary, and change each
   display's refresh rate from the dropdown under it.
 * **Settings** tab, top to bottom:
-  * General – launch at startup, Do Not Disturb while gaming
+  * General – launch at startup, Do Not Disturb while gaming, look for new games
   * Appearance – theme (Auto, Light or Dark), game list view
   * Monitors – game and desktop monitor, Apply to all
   * Sound – game and desktop sound output, or restore the previous device

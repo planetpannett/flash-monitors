@@ -1,6 +1,6 @@
 [package]
 name = "flashmonitors"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 description = "Flash Monitors – switches the primary monitor (and iCUE profile) when a game starts"
 publish = false
