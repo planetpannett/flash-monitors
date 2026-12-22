@@ -52,6 +52,21 @@ pub fn image_path(pid: u32) -> Option<String> {
     }
 }
 
+/// When a process started, to tell it from a later one with the same number.
+pub fn started_at(pid: u32) -> Option<u64> {
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h == 0 {
+            return None;
+        }
+        let mut t = [0u64; 4]; // started, ended, kernel, user (each a FILETIME)
+        let p = t.as_mut_ptr();
+        let ok = GetProcessTimes(h, p, p.add(1), p.add(2), p.add(3)) != 0;
+        CloseHandle(h);
+        ok.then_some(t[0])
+    }
+}
+
 type NtProcFn = unsafe extern "system" fn(H) -> i32;
 
 fn nt_fn(name: &[u8]) -> Option<NtProcFn> {

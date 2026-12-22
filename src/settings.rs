@@ -3,9 +3,13 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::SystemTime;
 
 pub const FILE: &str = "settings.json";
+/// The same as settings.json at the last save, for when that gets damaged.
+const SECOND_COPY: &str = "settings.backup.json";
+const DAMAGED: &str = "settings.damaged.json";
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Game {
@@ -62,6 +66,10 @@ pub struct AudioDevice {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Settings {
+    /// Set when settings.json is there but couldn't be opened, so these are only the defaults:
+    /// they're never saved over the real ones.
+    #[serde(skip)]
+    pub not_loaded: Option<String>,
     #[serde(default)]
     pub games: Vec<Game>,
     #[serde(default, deserialize_with = "monitor_ref")]
@@ -201,9 +209,7 @@ impl Settings {
 pub fn try_load() -> Result<Settings, String> {
     match std::fs::read(FILE) {
         Ok(bytes) => {
-            let text = String::from_utf8_lossy(&bytes);
-            let text = text.trim_start_matches('\u{feff}');
-            serde_json::from_str(text).map_err(|e| e.to_string())
+            parse(&bytes)
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
         Err(e) => Err(e.to_string()),
@@ -211,24 +217,62 @@ pub fn try_load() -> Result<Settings, String> {
 }
 
 pub fn load() -> Settings {
-    for _ in 0..5 {
-        match try_load() {
-            Ok(s) => return s,
-            Err(_) => std::thread::sleep(std::time::Duration::from_millis(60)),
+    load_from(Path::new(FILE))
+}
+
+fn load_from(file: &Path) -> Settings {
+    let mut last = String::new();
+    for attempt in 0..20 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+        match std::fs::read(file) {
+            Ok(bytes) => match parse(&bytes) {
+                Ok(s) => return s,
+                // caught half-written, or damaged: a few more tries, then the second copy
+                Err(e) if attempt < 5 => last = e,
+                Err(e) => return from_damaged(file, &e),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Settings::default(),
+            Err(e) => last = e.to_string(),
         }
     }
-    match try_load() {
-        Ok(s) => s,
-        Err(e) => {
-            crate::log::trace(&format!("settings.json could not be read ({e}); using defaults"));
+    crate::log::trace(&format!("settings.json could not be opened ({last}); using defaults, without saving them"));
+    Settings { not_loaded: Some(last), ..Default::default() }
+}
+
+/// The settings file isn't readable JSON: keep it as settings.damaged.json and carry on with the
+/// copy kept at the last save.
+fn from_damaged(file: &Path, why: &str) -> Settings {
+    let _ = std::fs::copy(file, file.with_file_name(DAMAGED));
+    match std::fs::read(file.with_file_name(SECOND_COPY)).ok().and_then(|b| parse(&b).ok()) {
+        Some(s) => {
+            crate::log::trace(&format!("settings.json is damaged ({why}); using the copy from the last save"));
+            s
+        }
+        None => {
+            crate::log::trace(&format!("settings.json is damaged ({why}); starting again (it was kept as {DAMAGED})"));
             Settings::default()
         }
     }
 }
 
+fn parse(bytes: &[u8]) -> Result<Settings, String> {
+    let text = String::from_utf8_lossy(bytes);
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())
+}
+
 /// Save settings.json (4-space indent, non-ASCII escaped – exactly like Python's json.dump),
 /// via a temporary file so the other Flash Monitors process never reads a half-written file.
 pub fn save(s: &Settings) {
+    save_to(s, Path::new(FILE))
+}
+
+fn save_to(s: &Settings, file: &Path) {
+    if let Some(why) = &s.not_loaded {
+        crate::log::trace(&format!("not saving: settings.json couldn't be opened before ({why})"));
+        return;
+    }
     let mut buf = Vec::new();
     let fmt = serde_json::ser::PrettyFormatter::with_indent(b"    ");
     let mut ser = serde_json::Serializer::with_formatter(&mut buf, fmt);
@@ -247,13 +291,27 @@ pub fn save(s: &Settings) {
             }
         }
     }
-    let tmp = format!("{FILE}.tmp");
-    if std::fs::write(&tmp, out.as_bytes()).is_ok() {
-        if std::fs::rename(&tmp, FILE).is_err() {
-            let _ = std::fs::write(FILE, out.as_bytes());
-            let _ = std::fs::remove_file(&tmp);
+    let swap_in = |target: &Path| -> bool {
+        let mut tmp = target.as_os_str().to_owned();
+        tmp.push(".tmp");
+        if std::fs::write(&tmp, out.as_bytes()).is_err() {
+            return false;
         }
+        // (a file can't be replaced in the moment another program is reading it)
+        for _ in 0..10 {
+            if std::fs::rename(&tmp, target).is_ok() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let _ = std::fs::remove_file(&tmp);
+        false
+    };
+    if !swap_in(file) {
+        crate::log::trace("settings.json couldn't be saved");
+        return;
     }
+    swap_in(&file.with_file_name(SECOND_COPY));
 }
 
 pub fn mtime() -> Option<SystemTime> {
@@ -284,5 +342,42 @@ mod tests {
         assert_eq!(s.profile("game").unwrap().name, "Gaming");
         assert!(s.profile("desktop").is_none());
         assert_eq!(s.extra.get("other"), Some(&Value::from(5)));
+    }
+
+    fn folder(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("flash-monitors-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn damaged_settings_come_back_from_the_second_copy() {
+        let d = folder("damaged");
+        let file = d.join("settings.json");
+        save_to(&Settings { default_monitor: Some("mine".into()), ..Default::default() }, &file);
+        std::fs::write(&file, "{\"games\": [").unwrap();
+        assert_eq!(load_from(&file).default_monitor.as_deref(), Some("mine"));
+        assert!(d.join(DAMAGED).exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn locked_settings_are_never_saved_over() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = folder("locked");
+        let file = d.join("settings.json");
+        save_to(&Settings { default_monitor: Some("mine".into()), ..Default::default() }, &file);
+        let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+        let mut s = load_from(&file);
+        assert!(s.not_loaded.is_some());
+        drop(lock);
+        s.default_monitor = Some("other".into());
+        save_to(&s, &file);
+        let s = load_from(&file);
+        assert!(s.not_loaded.is_none());
+        assert_eq!(s.default_monitor.as_deref(), Some("mine"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

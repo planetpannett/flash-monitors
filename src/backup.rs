@@ -86,7 +86,7 @@ pub fn read(src: &Path) -> Result<Contents, String> {
         if f.size() > MAX_FILE {
             return Err("the backup contains a file that is far too big".into());
         }
-        let name = f.name().replace('\\', "/");
+        let name = f.name().map_err(|e| format!("the backup is damaged ({e})"))?.replace('\\', "/");
         let mut bytes = Vec::with_capacity(f.size() as usize);
         f.read_to_end(&mut bytes).map_err(|e| format!("the backup is damaged ({e})"))?;
         if name == "settings.json" {

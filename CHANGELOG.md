@@ -1,3 +1,10 @@
+## Flash Monitors 1.0.4
+
+ - Your games and settings can't be wiped by one bad read. If settings.json is locked or damaged when Flash Monitors starts, it's no longer replaced with empty settings. A second copy is kept, and Setup is just as careful.
+ - Games are paused for less time. A game carries on as soon as its monitor has switched, instead of always waiting 2.5 seconds. If Flash Monitors is closed at that very moment, it resumes the game the next time it starts.
+ - A downloaded update must match the checksum GitHub lists for it.
+ - Updated the library that reads backup .zip files.
+
 ## Flash Monitors 1.0.3
 
  - New: Scan finds games from Epic's new launcher (com.epicgames.eglv2) as well as the old one

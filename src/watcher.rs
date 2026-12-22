@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 
 const POLL: Duration = Duration::from_millis(250);
 const SUSPEND_FOR: Duration = Duration::from_millis(2500);
+/// How long a game stays paused after its monitor was switched.
+const SETTLE: Duration = Duration::from_millis(700);
 const DEBOUNCE: Duration = Duration::from_secs(2);
 /// If the watcher hasn't come round its loop for this long, the log says what it was doing.
 const STUCK_AFTER: Duration = Duration::from_secs(20);
@@ -111,6 +113,77 @@ fn spawn_sound() -> mpsc::Sender<SoundReq> {
         }
     });
     tx
+}
+
+// ------------------------------------------------------------------ pausing a game
+
+/// A game paused while its monitor is switched. It's resumed once, by whichever comes first:
+/// `resume_after`, or a timer in case the switch gets stuck. A note of it is kept in a file, so
+/// if Flash Monitors is closed in between, the game is resumed the next time it starts.
+struct Paused {
+    pid: u32,
+    done: Arc<AtomicBool>,
+}
+
+fn paused_file() -> std::path::PathBuf {
+    std::env::temp_dir().join("FlashMonitors-paused.txt")
+}
+
+fn resume_once(pid: u32, done: &AtomicBool) {
+    if !done.swap(true, Ordering::SeqCst) {
+        procs::resume(pid);
+        let _ = std::fs::remove_file(paused_file());
+    }
+}
+
+impl Paused {
+    fn pause(pid: u32, name: &str) -> Option<Paused> {
+        let started = procs::started_at(pid)?;
+        // the note first: a pause nobody knows about could never be undone
+        if std::fs::write(paused_file(), format!("{pid} {started}")).is_err() {
+            trace(&format!("not pausing {name}: couldn't keep a note of it"));
+            return None;
+        }
+        if !procs::suspend(pid) {
+            let _ = std::fs::remove_file(paused_file());
+            return None;
+        }
+        let p = Paused { pid, done: Arc::new(AtomicBool::new(false)) };
+        let done = p.done.clone();
+        let timer = thread::Builder::new().name("Resume".into()).spawn(move || {
+            thread::sleep(SUSPEND_FOR);
+            resume_once(pid, &done);
+        });
+        if timer.is_err() {
+            resume_once(pid, &p.done);
+        }
+        Some(p)
+    }
+
+    fn resume_after(self, wait: Duration) {
+        if wait.is_zero() {
+            return resume_once(self.pid, &self.done);
+        }
+        // (if this thread can't start, the timer resumes it)
+        let _ = thread::Builder::new().name("Resume soon".into()).spawn(move || {
+            thread::sleep(wait);
+            resume_once(self.pid, &self.done);
+        });
+    }
+}
+
+/// Resume a game left paused because Flash Monitors was closed at that very moment.
+fn resume_left_over() {
+    let Ok(text) = std::fs::read_to_string(paused_file()) else { return };
+    let _ = std::fs::remove_file(paused_file());
+    let mut p = text.split_whitespace();
+    let (Some(pid), Some(started)) = (p.next().and_then(|v| v.parse::<u32>().ok()), p.next().and_then(|v| v.parse::<u64>().ok())) else {
+        return;
+    };
+    // the same process, not a newer one that got its number
+    if procs::started_at(pid) == Some(started) && procs::resume(pid) {
+        trace("resumed a game that was left paused");
+    }
 }
 
 /// Lookup tables for "which game does this process belong to".
@@ -272,12 +345,7 @@ impl State {
         }
         // pause the game while the displays are reconfigured, so it starts on the new primary
         step("pausing the game");
-        if procs::suspend(pid) {
-            let _ = thread::Builder::new().name("Resume".into()).spawn(move || {
-                thread::sleep(SUSPEND_FOR);
-                procs::resume(pid);
-            });
-        }
+        let paused = Paused::pause(pid, &game.name);
         // the game's own monitor, else the "game monitor" from Settings
         let monitor = game
             .monitor
@@ -289,9 +357,14 @@ impl State {
 
         // monitor first: it matters most, and the game is paused for it
         step("switching the monitor");
-        if self.last_switch.map(|t| t.elapsed() > DEBOUNCE).unwrap_or(true) && displays::set_monitor(monitor.as_deref())
-        {
+        let switched =
+            self.last_switch.map(|t| t.elapsed() > DEBOUNCE).unwrap_or(true) && displays::set_monitor(monitor.as_deref());
+        if switched {
             self.last_switch = Some(Instant::now());
+        }
+        if let Some(p) = paused {
+            // a moment for Windows to finish moving the main display; none if nothing moved
+            p.resume_after(if switched { SETTLE } else { Duration::ZERO });
         }
         if self.active.len() == 1 {
             step("switching the iCUE profile");
@@ -383,6 +456,7 @@ pub fn spawn(settings: Arc<RwLock<Settings>>, switcher: Switcher, stop: Arc<Atom
         .name("GameWatcher".into())
         .spawn(move || {
             write_status(None); // nothing running yet
+            resume_left_over();
             beat();
             spawn_watchdog(stop.clone());
             let games = settings.read().map(|s| s.games.clone()).unwrap_or_default();

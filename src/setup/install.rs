@@ -539,7 +539,7 @@ fn remove_files(dir: &Path, with_settings: bool) {
         let _ = remove_with_retry(&dir.join(f));
     }
     if with_settings {
-        for f in [SETTINGS, "settings.json.tmp", CRASH_LOG] {
+        for f in [SETTINGS, "settings.json.tmp", "settings.backup.json", "settings.backup.json.tmp", "settings.damaged.json", CRASH_LOG] {
             let _ = std::fs::remove_file(dir.join(f));
         }
         let _ = std::fs::remove_dir_all(dir.join(ICON_CACHE));
@@ -692,7 +692,7 @@ fn set_startup_setting(dir: &Path, on: bool) {
                 }
             }
         }
-        Err(_) if on => {
+        Err(e) if on && e.kind() == std::io::ErrorKind::NotFound => {
             let _ = std::fs::write(&path, b"{\n  \"startup\": true\n}");
         }
         Err(_) => {}

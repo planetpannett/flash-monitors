@@ -236,6 +236,7 @@ extern "system" {
     pub fn GetLastError() -> u32;
     pub fn OpenProcess(access: u32, inherit: BOOL, pid: u32) -> H;
     pub fn CloseHandle(h: H) -> BOOL;
+    pub fn GetProcessTimes(h: H, created: *mut u64, exited: *mut u64, kernel: *mut u64, user: *mut u64) -> BOOL;
     pub fn QueryFullProcessImageNameW(h: H, flags: u32, buf: *mut u16, size: *mut u32) -> BOOL;
     pub fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> H;
     pub fn Process32FirstW(snap: H, entry: *mut PROCESSENTRY32W) -> BOOL;
